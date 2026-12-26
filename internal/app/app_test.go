@@ -1,0 +1,164 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/blissfulcat/coveo-online-assessment/internal/config"
+	"github.com/blissfulcat/coveo-online-assessment/internal/discovery"
+	"github.com/blissfulcat/coveo-online-assessment/internal/metrics"
+	"github.com/blissfulcat/coveo-online-assessment/internal/model"
+	"github.com/blissfulcat/coveo-online-assessment/internal/storageclass"
+)
+
+type fakeDisc struct {
+	res discovery.Result
+	err error
+}
+
+func (f fakeDisc) Discover(context.Context, config.Options) (discovery.Result, error) {
+	return f.res, f.err
+}
+
+type fakeMet struct {
+	usages []metrics.Usage
+	issues []model.Issue
+}
+
+func (f fakeMet) Collect(context.Context, []discovery.Bucket) ([]metrics.Usage, []model.Issue) {
+	return f.usages, f.issues
+}
+
+var fixedNow = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+
+func run(t *testing.T, o config.Options, d fakeDisc, m fakeMet) model.Report {
+	t.Helper()
+	if o.Source == "" {
+		o.Source = config.SourceMetrics
+	}
+	r, err := Run(context.Background(), o, Deps{Discoverer: d, Metrics: m, Now: func() time.Time { return fixedNow }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func i64(v int64) *int64 { return &v }
+
+func usageFor(name string, count *int64, comps ...metrics.Component) metrics.Usage {
+	return metrics.Usage{
+		Bucket:      discovery.Bucket{Name: name, Region: "us-east-1", Type: discovery.GeneralPurpose, CreatedAt: fixedNow.Add(-1000 * time.Hour)},
+		ObjectCount: count, Components: comps, HasSize: len(comps) > 0, AsOf: fixedNow.Add(-36 * time.Hour),
+	}
+}
+
+func TestRunMetricsHappyPath(t *testing.T) {
+	u := usageFor("b1", i64(12),
+		metrics.Component{StorageType: "StandardStorage", Class: storageclass.Standard, Bytes: 1000},
+		metrics.Component{StorageType: "StandardIAStorage", Class: storageclass.StandardIA, Bytes: 500},
+		metrics.Component{StorageType: "StandardIASizeOverhead", Class: storageclass.StandardIA, Overhead: true, Bytes: 99},
+	)
+	r := run(t, config.Options{}, fakeDisc{res: discovery.Result{Notes: []string{"dir note"}}}, fakeMet{usages: []metrics.Usage{u}})
+	b := r.Buckets[0]
+	if b.SizeBytes != model.Some(int64(1500)) || b.ObjectCount != model.Some(int64(12)) {
+		t.Errorf("size/count = %+v / %+v (overhead must be excluded)", b.SizeBytes, b.ObjectCount)
+	}
+	if b.Status != model.StatusOK || !r.Complete() {
+		t.Errorf("status = %s, complete = %v", b.Status, r.Complete())
+	}
+	if b.LastModified.Available || b.LastModified.Reason == "" {
+		t.Errorf("last modified must be explicitly unavailable: %+v", b.LastModified)
+	}
+	if len(b.Classes) != 2 || b.Classes[0].Class != "STANDARD" || b.Classes[1].Class != "STANDARD_IA" ||
+		b.Classes[1].SizeBytes != model.Some(int64(500)) || b.Classes[0].ObjectCount.Available {
+		t.Errorf("classes = %+v", b.Classes)
+	}
+	if b.EstMonthlyCost.Available {
+		t.Errorf("cost must be unavailable until pricing exists: %+v", b.EstMonthlyCost)
+	}
+	if r.Source != "metrics" || !r.GeneratedAt.Equal(fixedNow) {
+		t.Errorf("report header = %+v", r)
+	}
+	if got := r.Notes[len(r.Notes)-1]; got != "dir note" {
+		t.Errorf("discovery notes must be carried through, got %q", got)
+	}
+	if !strings.Contains(strings.Join(r.Notes, " "), "billing-oriented") {
+		t.Error("population caveat missing")
+	}
+}
+
+func TestRunMetricsClassFilter(t *testing.T) {
+	u := usageFor("b1", i64(12),
+		metrics.Component{StorageType: "StandardStorage", Class: storageclass.Standard, Bytes: 1000},
+		metrics.Component{StorageType: "StandardIAStorage", Class: storageclass.StandardIA, Bytes: 500},
+	)
+	o := config.Options{StorageClasses: []storageclass.Class{storageclass.StandardIA}}
+	b := run(t, o, fakeDisc{}, fakeMet{usages: []metrics.Usage{u}}).Buckets[0]
+	if b.SizeBytes != model.Some(int64(500)) {
+		t.Errorf("size = %+v, want only the selected class", b.SizeBytes)
+	}
+	if b.ObjectCount.Available || !strings.Contains(b.ObjectCount.Reason, "--storage-class") {
+		t.Errorf("object count must be unavailable when filtering by class: %+v", b.ObjectCount)
+	}
+	if len(b.Classes) != 1 || b.Classes[0].Class != "STANDARD_IA" {
+		t.Errorf("classes = %+v", b.Classes)
+	}
+}
+
+func TestRunMetricsMissingMetricsIsPartialNotZero(t *testing.T) {
+	u := metrics.Usage{Bucket: discovery.Bucket{Name: "new", Region: "us-east-1", Type: discovery.GeneralPurpose}}
+	r := run(t, config.Options{}, fakeDisc{}, fakeMet{usages: []metrics.Usage{u}})
+	b := r.Buckets[0]
+	if b.Status != model.StatusPartial || b.SizeBytes.Available || b.ObjectCount.Available {
+		t.Errorf("bucket = %+v", b)
+	}
+	if r.Complete() {
+		t.Error("report must be incomplete")
+	}
+}
+
+func TestRunMetricsProblemMakesBucketFailed(t *testing.T) {
+	u := metrics.Usage{
+		Bucket:   discovery.Bucket{Name: "d", Region: "us-east-1", Type: discovery.Directory},
+		Problems: []string{"directory buckets unsupported"},
+	}
+	b := run(t, config.Options{}, fakeDisc{}, fakeMet{usages: []metrics.Usage{u}}).Buckets[0]
+	if b.Status != model.StatusFailed || b.SizeBytes.Reason != "directory buckets unsupported" {
+		t.Errorf("bucket = %+v", b)
+	}
+}
+
+func TestRunMetricsMissingCountIsPartial(t *testing.T) {
+	u := usageFor("b1", nil, metrics.Component{StorageType: "StandardStorage", Class: storageclass.Standard, Bytes: 1})
+	b := run(t, config.Options{}, fakeDisc{}, fakeMet{usages: []metrics.Usage{u}}).Buckets[0]
+	if b.Status != model.StatusPartial || b.ObjectCount.Available || !b.SizeBytes.Available {
+		t.Errorf("bucket = %+v", b)
+	}
+}
+
+func TestRunMetricsCarriesIssues(t *testing.T) {
+	d := fakeDisc{res: discovery.Result{Issues: []model.Issue{{Scope: "bucket:x", Message: "no region"}}}}
+	m := fakeMet{issues: []model.Issue{{Scope: "region:eu-west-1", Message: "denied"}}}
+	r := run(t, config.Options{}, d, m)
+	if len(r.Issues) != 2 || r.Complete() {
+		t.Errorf("issues = %+v", r.Issues)
+	}
+}
+
+func TestRunDiscoveryError(t *testing.T) {
+	_, err := Run(context.Background(), config.Options{Source: config.SourceMetrics},
+		Deps{Discoverer: fakeDisc{err: errors.New("boom")}, Metrics: fakeMet{}})
+	if err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestRunUnimplementedSource(t *testing.T) {
+	_, err := Run(context.Background(), config.Options{Source: config.SourceLive}, Deps{})
+	if err == nil || !strings.Contains(err.Error(), "not implemented") {
+		t.Errorf("err = %v", err)
+	}
+}
