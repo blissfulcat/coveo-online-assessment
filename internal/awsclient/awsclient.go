@@ -8,6 +8,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
@@ -54,4 +55,10 @@ func (f *Factory) DefaultRegion() string { return f.cfg.Region }
 // S3 returns an S3 client bound to the given region.
 func (f *Factory) S3(region string) *s3.Client {
 	return s3.NewFromConfig(f.cfg, func(o *s3.Options) { o.Region = region })
+}
+
+// CloudWatch returns a CloudWatch client bound to the given region. S3 storage
+// metrics are published in the bucket's own region.
+func (f *Factory) CloudWatch(region string) *cloudwatch.Client {
+	return cloudwatch.NewFromConfig(f.cfg, func(o *cloudwatch.Options) { o.Region = region })
 }

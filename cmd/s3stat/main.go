@@ -2,13 +2,18 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 
+	"github.com/blissfulcat/coveo-online-assessment/internal/app"
 	"github.com/blissfulcat/coveo-online-assessment/internal/config"
+	"github.com/blissfulcat/coveo-online-assessment/internal/model"
+	"github.com/blissfulcat/coveo-online-assessment/internal/render"
 )
 
 // Populated at build time via -ldflags (see .goreleaser.yaml and Makefile).
@@ -21,9 +26,12 @@ var (
 // Process exit codes.
 const (
 	exitOK      = 0
-	exitFailure = 1
+	exitFailure = 1 // failure, or results that are incomplete
 	exitUsage   = 2
 )
+
+// newDeps builds the AWS-backed dependencies; tests replace it.
+var newDeps = app.NewAWSDeps
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -44,6 +52,51 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitOK
 	}
 
-	_, _ = fmt.Fprintln(stderr, "s3stat: options are valid, but analysis is not implemented yet")
-	return exitFailure
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	deps, err := newDeps(ctx, opts, version)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "s3stat: %v\n", err)
+		return exitFailure
+	}
+	report, err := app.Run(ctx, opts, deps)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "s3stat: %v\n", err)
+		return exitFailure
+	}
+
+	switch opts.Format {
+	case config.FormatJSON:
+		err = render.JSON(stdout, report)
+	default:
+		err = render.Table(stdout, report, render.TableOptions{Unit: opts.Unit, GroupByRegion: opts.GroupByRegion})
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "s3stat: writing output: %v\n", err)
+		return exitFailure
+	}
+
+	if !report.Complete() {
+		diagnostics(stderr, report, opts.Format)
+		return exitFailure
+	}
+	return exitOK
+}
+
+// diagnostics explains an incomplete result on stderr, keeping stdout clean.
+func diagnostics(w io.Writer, r model.Report, format config.Format) {
+	if format == config.FormatJSON {
+		for _, is := range r.Issues {
+			_, _ = fmt.Fprintf(w, "s3stat: warning: %s: %s\n", is.Scope, is.Message)
+		}
+		for _, b := range r.Buckets {
+			for _, is := range b.Issues {
+				_, _ = fmt.Fprintf(w, "s3stat: warning: bucket %s: %s\n", b.Name, is)
+			}
+		}
+		_, _ = fmt.Fprintln(w, "s3stat: result is incomplete (see \"complete\" and each bucket's \"status\" in the JSON output)")
+		return
+	}
+	_, _ = fmt.Fprintln(w, "s3stat: result is incomplete (see the STATUS column and the notes below the table)")
 }

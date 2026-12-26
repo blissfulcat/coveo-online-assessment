@@ -2,28 +2,92 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/blissfulcat/coveo-online-assessment/internal/app"
+	"github.com/blissfulcat/coveo-online-assessment/internal/config"
+	"github.com/blissfulcat/coveo-online-assessment/internal/discovery"
+	"github.com/blissfulcat/coveo-online-assessment/internal/metrics"
+	"github.com/blissfulcat/coveo-online-assessment/internal/model"
 )
+
+type fakeDiscoverer struct {
+	res discovery.Result
+	err error
+}
+
+func (f fakeDiscoverer) Discover(context.Context, config.Options) (discovery.Result, error) {
+	return f.res, f.err
+}
+
+type fakeMetrics struct{ usages []metrics.Usage }
+
+func (f fakeMetrics) Collect(context.Context, []discovery.Bucket) ([]metrics.Usage, []model.Issue) {
+	return f.usages, nil
+}
+
+func stubDeps(t *testing.T, d app.Deps, err error) {
+	t.Helper()
+	orig := newDeps
+	newDeps = func(context.Context, config.Options, string) (app.Deps, error) { return d, err }
+	t.Cleanup(func() { newDeps = orig })
+}
+
+func healthyDeps() app.Deps {
+	b := discovery.Bucket{Name: "demo", Region: "us-east-1", Type: discovery.GeneralPurpose, CreatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)}
+	count := int64(3)
+	return app.Deps{
+		Discoverer: fakeDiscoverer{res: discovery.Result{Buckets: []discovery.Bucket{b}}},
+		Metrics: fakeMetrics{usages: []metrics.Usage{{
+			Bucket: b, ObjectCount: &count, HasSize: true, AsOf: time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC),
+			Components: []metrics.Component{{StorageType: "StandardStorage", Class: "STANDARD", Bytes: 2048}},
+		}}},
+	}
+}
+
+// partialDeps returns a bucket that has no CloudWatch metrics yet.
+func partialDeps() app.Deps {
+	d := healthyDeps()
+	b := discovery.Bucket{Name: "demo", Region: "us-east-1", Type: discovery.GeneralPurpose}
+	d.Metrics = fakeMetrics{usages: []metrics.Usage{{Bucket: b}}}
+	return d
+}
 
 func TestRun(t *testing.T) {
 	tests := []struct {
 		name       string
 		args       []string
+		deps       *app.Deps
+		depsErr    error
 		wantCode   int
 		wantStdout string
 		wantStderr string
 	}{
-		{"version", []string{"--version"}, exitOK, "s3stat dev", ""},
-		{"help", []string{"--help"}, exitOK, "Usage:", ""},
-		{"bad flag value", []string{"--source", "x"}, exitUsage, "", "--source"},
-		{"valid but unimplemented", nil, exitFailure, "", "not implemented yet"},
+		{name: "version", args: []string{"--version"}, wantCode: exitOK, wantStdout: "s3stat dev"},
+		{name: "help", args: []string{"--help"}, wantCode: exitOK, wantStdout: "Usage:"},
+		{name: "bad flag value", args: []string{"--source", "x"}, wantCode: exitUsage, wantStderr: "--source"},
+		{name: "credentials error", depsErr: errors.New("no usable AWS credentials"), wantCode: exitFailure, wantStderr: "no usable AWS credentials"},
+		{name: "unimplemented source", args: []string{"--source", "live"}, deps: ptr(healthyDeps()), wantCode: exitFailure, wantStderr: "not implemented yet"},
+		{name: "complete result", deps: ptr(healthyDeps()), wantCode: exitOK, wantStdout: "demo"},
+		{name: "partial result exits non-zero but still prints", deps: ptr(partialDeps()), wantCode: exitFailure, wantStdout: "demo", wantStderr: "incomplete"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.deps != nil || tt.depsErr != nil {
+				d := app.Deps{}
+				if tt.deps != nil {
+					d = *tt.deps
+				}
+				stubDeps(t, d, tt.depsErr)
+			}
 			var stdout, stderr bytes.Buffer
 			if code := run(tt.args, &stdout, &stderr); code != tt.wantCode {
-				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
+				t.Errorf("exit code = %d, want %d\nstderr: %s", code, tt.wantCode, stderr.String())
 			}
 			if !strings.Contains(stdout.String(), tt.wantStdout) {
 				t.Errorf("stdout %q missing %q", stdout.String(), tt.wantStdout)
@@ -34,3 +98,23 @@ func TestRun(t *testing.T) {
 		})
 	}
 }
+
+func TestRunJSONKeepsStdoutValidWhenIncomplete(t *testing.T) {
+	stubDeps(t, partialDeps(), nil)
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--format", "json"}, &stdout, &stderr)
+	if code != exitFailure {
+		t.Errorf("exit code = %d, want %d", code, exitFailure)
+	}
+	if !strings.Contains(stderr.String(), "warning: bucket demo") {
+		t.Errorf("stderr should explain the gap: %s", stderr.String())
+	}
+	if !json.Valid(stdout.Bytes()) {
+		t.Fatalf("stdout is not valid JSON: %s", stdout.String())
+	}
+	if strings.Contains(stdout.String(), "warning") {
+		t.Error("diagnostics must not leak into stdout")
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
