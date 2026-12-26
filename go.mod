@@ -1,6 +1,6 @@
 module github.com/blissfulcat/coveo-online-assessment
 
-go 1.25
+go 1.27
 
 require (
 	github.com/aws/aws-sdk-go-v2 v1.51.2
