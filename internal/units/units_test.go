@@ -35,6 +35,32 @@ func TestParse(t *testing.T) {
 	}
 }
 
+func TestFormat(t *testing.T) {
+	tests := []struct {
+		n    int64
+		u    Unit
+		want string
+	}{
+		{0, Auto, "0 B"},
+		{999, Auto, "999 B"},
+		{1000, Auto, "1.00 kB"},
+		{1536, Auto, "1.54 kB"},
+		{2_500_000, Auto, "2.50 MB"},
+		{7_300_000_000, Auto, "7.30 GB"},
+		{5_000_000_000_000, Auto, "5.00 TB"},
+		{1536, Bytes, "1536 B"},
+		{1536, KiB, "1.50 KiB"},
+		{1 << 30, GiB, "1.00 GiB"},
+		{1_000_000_000, MB, "1000.00 MB"},
+		{500, GB, "0.00 GB"},
+	}
+	for _, tt := range tests {
+		if got := Format(tt.n, tt.u); got != tt.want {
+			t.Errorf("Format(%d, %v) = %q, want %q", tt.n, tt.u, got, tt.want)
+		}
+	}
+}
+
 func TestStringRoundTrip(t *testing.T) {
 	for _, u := range []Unit{Auto, Bytes, KB, MB, GB, TB, KiB, MiB, GiB, TiB} {
 		got, err := Parse(u.String())

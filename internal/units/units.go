@@ -37,6 +37,38 @@ func (u Unit) String() string {
 	return fmt.Sprintf("Unit(%d)", int(u))
 }
 
+var divisors = map[Unit]float64{
+	KB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12,
+	KiB: 1 << 10, MiB: 1 << 20, GiB: 1 << 30, TiB: 1 << 40,
+}
+
+// autoUnit picks the largest decimal unit that keeps the value at or above 1.
+func autoUnit(n int64) Unit {
+	switch {
+	case n < 1e3:
+		return Bytes
+	case n < 1e6:
+		return KB
+	case n < 1e9:
+		return MB
+	case n < 1e12:
+		return GB
+	}
+	return TB
+}
+
+// Format renders a byte count in the given unit. Auto uses decimal units.
+func Format(n int64, u Unit) string {
+	if u == Auto {
+		u = autoUnit(n)
+	}
+	d, ok := divisors[u]
+	if !ok {
+		return fmt.Sprintf("%d B", n)
+	}
+	return fmt.Sprintf("%.2f %s", float64(n)/d, u)
+}
+
 // Parse converts a user-supplied unit name (case-insensitive) to a Unit.
 func Parse(s string) (Unit, error) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
