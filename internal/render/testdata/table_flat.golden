@@ -1,0 +1,18 @@
+BUCKET            REGION     CREATED     OBJECTS         SIZE          LAST MODIFIED  AS OF              EST. COST/MONTH  STATUS
+alpha-data        eu-west-1  2022-03-01  0               0 B           n/a [1]        2026-12-23 00:00Z  $0.00            ok
+locked-bucket     us-west-2  2022-03-01  n/a [2]         n/a [2]       n/a [1]        n/a [3]            n/a [4]          failed [5]
+zeta-logs         us-west-2  2022-03-01  1,234,567       7.30 GB       n/a [1]        2026-12-23 00:00Z  $0.17            ok
+  STANDARD                               n/a [6]         5.00 GB
+  STANDARD_IA                            n/a [6]         2.30 GB
+TOTAL: 3 buckets                         1,234,567+ [7]  7.30 GB+ [7]  n/a [1]                           $0.17+ [7]
+
+Source: metrics | Generated: 2026-12-24 21:00Z
+Note: CloudWatch values are daily and billing-oriented; they include noncurrent versions.
+Issue (region:ap-south-1): AccessDenied listing buckets; coverage is incomplete
+[1] not provided by CloudWatch metrics; use --source live or inventory
+[2] no CloudWatch data point in the last 3 days
+[3] no data point
+[4] size unavailable
+[5] cloudwatch:GetMetricData denied
+[6] per-class counts need --source live or inventory
+[7] covers 2 of 3 buckets; the rest are unavailable

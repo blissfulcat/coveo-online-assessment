@@ -1,0 +1,219 @@
+{
+  "schema_version": 1,
+  "source": "metrics",
+  "generated_at": "2026-12-24T21:00:00Z",
+  "complete": false,
+  "currency": "USD",
+  "selection": {
+    "versions": "current"
+  },
+  "buckets": [
+    {
+      "name": "alpha-data",
+      "region": "eu-west-1",
+      "created_at": {
+        "available": true,
+        "value": "2022-03-01T10:00:00Z"
+      },
+      "object_count": {
+        "available": true,
+        "value": 0
+      },
+      "size_bytes": {
+        "available": true,
+        "value": 0
+      },
+      "last_modified": {
+        "available": false,
+        "reason": "not provided by CloudWatch metrics; use --source live or inventory"
+      },
+      "est_monthly_cost": {
+        "available": true,
+        "value": 0
+      },
+      "as_of": {
+        "available": true,
+        "value": "2026-12-23T00:00:00Z"
+      },
+      "status": "ok"
+    },
+    {
+      "name": "locked-bucket",
+      "region": "us-west-2",
+      "created_at": {
+        "available": true,
+        "value": "2022-03-01T10:00:00Z"
+      },
+      "object_count": {
+        "available": false,
+        "reason": "no CloudWatch data point in the last 3 days"
+      },
+      "size_bytes": {
+        "available": false,
+        "reason": "no CloudWatch data point in the last 3 days"
+      },
+      "last_modified": {
+        "available": false,
+        "reason": "not provided by CloudWatch metrics; use --source live or inventory"
+      },
+      "est_monthly_cost": {
+        "available": false,
+        "reason": "size unavailable"
+      },
+      "as_of": {
+        "available": false,
+        "reason": "no data point"
+      },
+      "status": "failed",
+      "issues": [
+        "cloudwatch:GetMetricData denied"
+      ]
+    },
+    {
+      "name": "zeta-logs",
+      "region": "us-west-2",
+      "created_at": {
+        "available": true,
+        "value": "2022-03-01T10:00:00Z"
+      },
+      "object_count": {
+        "available": true,
+        "value": 1234567
+      },
+      "size_bytes": {
+        "available": true,
+        "value": 7300000000
+      },
+      "last_modified": {
+        "available": false,
+        "reason": "not provided by CloudWatch metrics; use --source live or inventory"
+      },
+      "storage_classes": [
+        {
+          "class": "STANDARD",
+          "object_count": {
+            "available": false,
+            "reason": "per-class counts need --source live or inventory"
+          },
+          "size_bytes": {
+            "available": true,
+            "value": 5000000000
+          }
+        },
+        {
+          "class": "STANDARD_IA",
+          "object_count": {
+            "available": false,
+            "reason": "per-class counts need --source live or inventory"
+          },
+          "size_bytes": {
+            "available": true,
+            "value": 2300000000
+          }
+        }
+      ],
+      "est_monthly_cost": {
+        "available": true,
+        "value": 0.17
+      },
+      "as_of": {
+        "available": true,
+        "value": "2026-12-23T00:00:00Z"
+      },
+      "status": "ok"
+    }
+  ],
+  "regions": [
+    {
+      "region": "eu-west-1",
+      "buckets": [
+        "alpha-data"
+      ],
+      "totals": {
+        "buckets": 1,
+        "object_count": {
+          "available": true,
+          "value": 0
+        },
+        "size_bytes": {
+          "available": true,
+          "value": 0
+        },
+        "last_modified": {
+          "available": false,
+          "reason": "not provided by CloudWatch metrics; use --source live or inventory"
+        },
+        "est_monthly_cost": {
+          "available": true,
+          "value": 0
+        }
+      }
+    },
+    {
+      "region": "us-west-2",
+      "buckets": [
+        "locked-bucket",
+        "zeta-logs"
+      ],
+      "totals": {
+        "buckets": 2,
+        "object_count": {
+          "available": true,
+          "partial": true,
+          "value": 1234567,
+          "reason": "covers 1 of 2 buckets; the rest are unavailable"
+        },
+        "size_bytes": {
+          "available": true,
+          "partial": true,
+          "value": 7300000000,
+          "reason": "covers 1 of 2 buckets; the rest are unavailable"
+        },
+        "last_modified": {
+          "available": false,
+          "reason": "not provided by CloudWatch metrics; use --source live or inventory"
+        },
+        "est_monthly_cost": {
+          "available": true,
+          "partial": true,
+          "value": 0.17,
+          "reason": "covers 1 of 2 buckets; the rest are unavailable"
+        }
+      }
+    }
+  ],
+  "totals": {
+    "buckets": 3,
+    "object_count": {
+      "available": true,
+      "partial": true,
+      "value": 1234567,
+      "reason": "covers 2 of 3 buckets; the rest are unavailable"
+    },
+    "size_bytes": {
+      "available": true,
+      "partial": true,
+      "value": 7300000000,
+      "reason": "covers 2 of 3 buckets; the rest are unavailable"
+    },
+    "last_modified": {
+      "available": false,
+      "reason": "not provided by CloudWatch metrics; use --source live or inventory"
+    },
+    "est_monthly_cost": {
+      "available": true,
+      "partial": true,
+      "value": 0.17,
+      "reason": "covers 2 of 3 buckets; the rest are unavailable"
+    }
+  },
+  "notes": [
+    "CloudWatch values are daily and billing-oriented; they include noncurrent versions."
+  ],
+  "issues": [
+    {
+      "scope": "region:ap-south-1",
+      "message": "AccessDenied listing buckets; coverage is incomplete"
+    }
+  ]
+}
