@@ -59,7 +59,9 @@ func (f *fakeCW) ListMetrics(_ context.Context, in *cloudwatch.ListMetricsInput,
 	}
 	offset := 0
 	if in.NextToken != nil {
-		fmt.Sscanf(*in.NextToken, "%d", &offset)
+		if _, err := fmt.Sscanf(*in.NextToken, "%d", &offset); err != nil {
+			return nil, err
+		}
 	}
 	end := offset + size
 	out := &cloudwatch.ListMetricsOutput{}

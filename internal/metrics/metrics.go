@@ -218,7 +218,7 @@ func (c Collector) collectRegion(ctx context.Context, region string, idx []int, 
 				return
 			}
 			for ref, p := range got {
-				latest[ref] = point{p.ts, p.val}
+				latest[ref] = point(p)
 			}
 		}(b)
 	}
