@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/blissfulcat/coveo-online-assessment/internal/config"
+	"github.com/blissfulcat/coveo-online-assessment/internal/cost"
 	"github.com/blissfulcat/coveo-online-assessment/internal/discovery"
 	"github.com/blissfulcat/coveo-online-assessment/internal/metrics"
 	"github.com/blissfulcat/coveo-online-assessment/internal/model"
@@ -32,18 +33,33 @@ func (f fakeMet) Collect(context.Context, []discovery.Bucket) ([]metrics.Usage, 
 	return f.usages, f.issues
 }
 
+type fakeCost struct {
+	res cost.Result
+	got []cost.BucketInput
+}
+
+func (f *fakeCost) Estimate(_ context.Context, inputs []cost.BucketInput) cost.Result {
+	f.got = inputs
+	return f.res
+}
+
 var fixedNow = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 
-func run(t *testing.T, o config.Options, d fakeDisc, m fakeMet) model.Report {
+func runWithCost(t *testing.T, o config.Options, d fakeDisc, m fakeMet, c CostEstimator) model.Report {
 	t.Helper()
 	if o.Source == "" {
 		o.Source = config.SourceMetrics
 	}
-	r, err := Run(context.Background(), o, Deps{Discoverer: d, Metrics: m, Now: func() time.Time { return fixedNow }})
+	r, err := Run(context.Background(), o, Deps{Discoverer: d, Metrics: m, Cost: c, Now: func() time.Time { return fixedNow }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return r
+}
+
+func run(t *testing.T, o config.Options, d fakeDisc, m fakeMet) model.Report {
+	t.Helper()
+	return runWithCost(t, o, d, m, nil)
 }
 
 func i64(v int64) *int64 { return &v }
@@ -77,7 +93,7 @@ func TestRunMetricsHappyPath(t *testing.T) {
 		t.Errorf("classes = %+v", b.Classes)
 	}
 	if b.EstMonthlyCost.Available {
-		t.Errorf("cost must be unavailable until pricing exists: %+v", b.EstMonthlyCost)
+		t.Errorf("cost must be unavailable when no estimator is configured: %+v", b.EstMonthlyCost)
 	}
 	if r.Source != "metrics" || !r.GeneratedAt.Equal(fixedNow) {
 		t.Errorf("report header = %+v", r)
@@ -160,5 +176,68 @@ func TestRunUnimplementedSource(t *testing.T) {
 	_, err := Run(context.Background(), config.Options{Source: config.SourceLive}, Deps{})
 	if err == nil || !strings.Contains(err.Error(), "not implemented") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestRunMetricsAttachesCostAndOverhead(t *testing.T) {
+	u := usageFor("b1", i64(12),
+		metrics.Component{StorageType: "StandardStorage", Class: storageclass.Standard, Bytes: 1000},
+		metrics.Component{StorageType: "StandardIAStorage", Class: storageclass.StandardIA, Bytes: 500},
+		metrics.Component{StorageType: "StandardIASizeOverhead", Class: storageclass.StandardIA, Overhead: true, Bytes: 99},
+	)
+	fc := &fakeCost{res: cost.Result{
+		Currency: "USD",
+		Buckets:  []cost.BucketResult{{EstMonthlyCost: model.Some(1.23)}},
+		Notes:    []string{"cost disclaimer"},
+	}}
+	r := runWithCost(t, config.Options{}, fakeDisc{}, fakeMet{usages: []metrics.Usage{u}}, fc)
+	if len(fc.got) != 1 || len(fc.got[0].Components) != 3 {
+		t.Fatalf("expected all 3 components (incl. overhead) passed to cost estimator, got %+v", fc.got)
+	}
+	b := r.Buckets[0]
+	if b.EstMonthlyCost != model.Some(1.23) || b.Status != model.StatusOK || !r.Complete() {
+		t.Errorf("bucket = %+v, complete = %v", b, r.Complete())
+	}
+	if !strings.Contains(strings.Join(r.Notes, "\n"), "cost disclaimer") {
+		t.Errorf("notes missing cost disclaimer: %v", r.Notes)
+	}
+}
+
+func TestRunMetricsClassFilteredCost(t *testing.T) {
+	u := usageFor("b1", i64(12),
+		metrics.Component{StorageType: "StandardStorage", Class: storageclass.Standard, Bytes: 1000},
+		metrics.Component{StorageType: "StandardIAStorage", Class: storageclass.StandardIA, Bytes: 500},
+		metrics.Component{StorageType: "StandardIASizeOverhead", Class: storageclass.StandardIA, Overhead: true, Bytes: 99},
+	)
+	fc := &fakeCost{res: cost.Result{
+		Currency: "USD",
+		Buckets:  []cost.BucketResult{{EstMonthlyCost: model.Some(0.45)}},
+	}}
+	o := config.Options{StorageClasses: []storageclass.Class{storageclass.StandardIA}}
+	r := runWithCost(t, o, fakeDisc{}, fakeMet{usages: []metrics.Usage{u}}, fc)
+	if len(fc.got) != 1 || len(fc.got[0].Components) != 2 {
+		t.Fatalf("expected only STANDARD_IA components (data+overhead), got %+v", fc.got)
+	}
+	if r.Buckets[0].EstMonthlyCost != model.Some(0.45) {
+		t.Errorf("cost = %+v", r.Buckets[0].EstMonthlyCost)
+	}
+}
+
+func TestRunMetricsPartialPricingMakesReportIncomplete(t *testing.T) {
+	u := usageFor("b1", i64(1), metrics.Component{StorageType: "StandardStorage", Class: storageclass.Standard, Bytes: 100})
+	fc := &fakeCost{res: cost.Result{
+		Currency: "USD",
+		Buckets: []cost.BucketResult{{
+			EstMonthlyCost: model.Optional[float64]{Value: 0.1, Available: true, Partial: true, Reason: "missing rate"},
+			Issues:         []string{"missing rate"},
+		}},
+		Issues: []model.Issue{{Scope: "pricing:us-east-1", Message: "HTTP 503"}},
+	}}
+	r := runWithCost(t, config.Options{}, fakeDisc{}, fakeMet{usages: []metrics.Usage{u}}, fc)
+	if r.Buckets[0].Status != model.StatusPartial || r.Complete() {
+		t.Errorf("status = %s, complete = %v", r.Buckets[0].Status, r.Complete())
+	}
+	if len(r.Issues) != 1 || r.Issues[0].Scope != "pricing:us-east-1" {
+		t.Errorf("issues = %+v", r.Issues)
 	}
 }

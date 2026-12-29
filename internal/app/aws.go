@@ -5,6 +5,7 @@ import (
 
 	"github.com/blissfulcat/coveo-online-assessment/internal/awsclient"
 	"github.com/blissfulcat/coveo-online-assessment/internal/config"
+	"github.com/blissfulcat/coveo-online-assessment/internal/cost"
 	"github.com/blissfulcat/coveo-online-assessment/internal/discovery"
 	"github.com/blissfulcat/coveo-online-assessment/internal/metrics"
 )
@@ -26,6 +27,11 @@ func NewAWSDeps(ctx context.Context, o config.Options, appVersion string) (Deps,
 			ClientFor:   func(region string) metrics.CloudWatchAPI { return f.CloudWatch(region) },
 			Concurrency: o.Concurrency,
 			Classes:     o.StorageClasses,
+		},
+		Cost: cost.Estimator{
+			Provider:    cost.NewPriceListClient(),
+			Concurrency: o.Concurrency,
+			Filtered:    o.BucketPattern != "" || o.Prefix != "" || len(o.StorageClasses) > 0 || len(o.Regions) > 0,
 		},
 	}, nil
 }

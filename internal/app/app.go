@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/blissfulcat/coveo-online-assessment/internal/config"
+	"github.com/blissfulcat/coveo-online-assessment/internal/cost"
 	"github.com/blissfulcat/coveo-online-assessment/internal/discovery"
 	"github.com/blissfulcat/coveo-online-assessment/internal/metrics"
 	"github.com/blissfulcat/coveo-online-assessment/internal/model"
@@ -24,10 +25,16 @@ type MetricsCollector interface {
 	Collect(ctx context.Context, buckets []discovery.Bucket) ([]metrics.Usage, []model.Issue)
 }
 
+// CostEstimator estimates monthly storage costs for buckets.
+type CostEstimator interface {
+	Estimate(ctx context.Context, inputs []cost.BucketInput) cost.Result
+}
+
 // Deps are the collaborators Run needs; tests substitute fakes.
 type Deps struct {
 	Discoverer BucketDiscoverer
 	Metrics    MetricsCollector
+	Cost       CostEstimator
 	Now        func() time.Time
 }
 
@@ -38,7 +45,7 @@ const (
 	reasonNoClassCounts  = "CloudWatch does not report per-class object counts; use --source live or inventory"
 	reasonCountFiltered  = "CloudWatch object counts cover all storage classes and cannot be filtered by --storage-class; use --source live or inventory"
 	reasonNoMetrics      = "no CloudWatch storage metrics found for this bucket (it may be new or empty, or metrics are not yet published); use --source live for exact values"
-	reasonNoCost         = "cost estimation is not available yet"
+	reasonNoCost         = "cost estimator not configured"
 )
 
 // Run executes the analysis for the selected source.
@@ -79,6 +86,34 @@ func runMetrics(ctx context.Context, o config.Options, d Deps, now time.Time) (m
 	}
 	for _, u := range usages {
 		report.Buckets = append(report.Buckets, metricsBucket(u, o))
+	}
+	if d.Cost != nil {
+		inputs := make([]cost.BucketInput, len(usages))
+		for i, u := range usages {
+			inputs[i] = cost.FromMetricsUsage(u, o.StorageClasses)
+		}
+		costRes := d.Cost.Estimate(ctx, inputs)
+		if err := ctx.Err(); err != nil {
+			return model.Report{}, err
+		}
+		if costRes.Currency != "" {
+			report.Currency = costRes.Currency
+		}
+		report.Issues = append(report.Issues, costRes.Issues...)
+		report.Notes = append(report.Notes, costRes.Notes...)
+		for i := range report.Buckets {
+			if i >= len(costRes.Buckets) {
+				break
+			}
+			cr := costRes.Buckets[i]
+			report.Buckets[i].EstMonthlyCost = cr.EstMonthlyCost
+			if len(cr.Issues) > 0 {
+				report.Buckets[i].Issues = append(report.Buckets[i].Issues, cr.Issues...)
+				if report.Buckets[i].Status == model.StatusOK {
+					report.Buckets[i].Status = model.StatusPartial
+				}
+			}
+		}
 	}
 	return report, nil
 }
