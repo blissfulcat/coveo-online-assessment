@@ -1,0 +1,57 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "BucketDiscovery",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListAllMyBuckets",
+        "s3:GetBucketLocation",
+        "s3express:ListAllMyDirectoryBuckets"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "HeadBucketRegionFallback",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket"
+      ],
+      "Resource": "arn:aws:s3:::*"
+    },
+    {
+      "Sid": "CloudWatchStorageMetrics",
+      "Effect": "Allow",
+      "Action": [
+        "cloudwatch:ListMetrics",
+        "cloudwatch:GetMetricData"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "LiveObjectListing",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket",
+        "s3:ListBucketVersions"
+      ],
+      "Resource": "arn:aws:s3:::*"
+    },
+    {
+      "Sid": "InventoryConfigAndManifestRead",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetInventoryConfiguration"
+      ],
+      "Resource": "arn:aws:s3:::*"
+    },
+    {
+      "Sid": "InventoryDestinationObjectsRead",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject"
+      ],
+      "Resource": "arn:aws:s3:::REPLACE-WITH-INVENTORY-DESTINATION-BUCKET/*"
+    }
+  ]
+}
