@@ -10,6 +10,7 @@ import (
 	"github.com/blissfulcat/coveo-online-assessment/internal/config"
 	"github.com/blissfulcat/coveo-online-assessment/internal/cost"
 	"github.com/blissfulcat/coveo-online-assessment/internal/discovery"
+	"github.com/blissfulcat/coveo-online-assessment/internal/live"
 	"github.com/blissfulcat/coveo-online-assessment/internal/metrics"
 	"github.com/blissfulcat/coveo-online-assessment/internal/model"
 	"github.com/blissfulcat/coveo-online-assessment/internal/storageclass"
@@ -173,9 +174,92 @@ func TestRunDiscoveryError(t *testing.T) {
 }
 
 func TestRunUnimplementedSource(t *testing.T) {
-	_, err := Run(context.Background(), config.Options{Source: config.SourceLive}, Deps{})
+	_, err := Run(context.Background(), config.Options{Source: config.SourceInventory}, Deps{})
 	if err == nil || !strings.Contains(err.Error(), "not implemented") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+type fakeLive struct {
+	results []live.Result
+	gotOpts live.Options
+}
+
+func (f *fakeLive) Scan(_ context.Context, _ []discovery.Bucket, opts live.Options) []live.Result {
+	f.gotOpts = opts
+	return f.results
+}
+
+func TestRunLiveHappyPathAndEmptyAndPartial(t *testing.T) {
+	mod := fixedNow.Add(-2 * time.Hour)
+	fl := &fakeLive{results: []live.Result{
+		{
+			Bucket:      discovery.Bucket{Name: "full", Region: "us-east-1", Type: discovery.GeneralPurpose, CreatedAt: fixedNow.Add(-24 * time.Hour)},
+			ObjectCount: 5, SizeBytes: 2048, LastModified: mod, HasData: true, ScannedAt: fixedNow,
+			Classes: []live.ClassStat{
+				{Class: storageclass.Standard, ObjectCount: 3, SizeBytes: 1024, LastModified: mod},
+				{Class: storageclass.StandardIA, ObjectCount: 2, SizeBytes: 1024, MinSizeOverheadBytes: 256, LastModified: mod},
+			},
+		},
+		{
+			Bucket:  discovery.Bucket{Name: "empty", Region: "us-east-1", Type: discovery.GeneralPurpose},
+			HasData: true, ScannedAt: fixedNow,
+		},
+		{
+			Bucket:      discovery.Bucket{Name: "partial", Region: "us-east-1", Type: discovery.GeneralPurpose},
+			ObjectCount: 1, SizeBytes: 100, LastModified: mod, HasData: true, Partial: true, ScannedAt: fixedNow,
+			Problems: []string{"scan incomplete: throttled"},
+		},
+		{
+			Bucket:  discovery.Bucket{Name: "dir-all", Region: "us-east-1", Type: discovery.Directory},
+			HasData: false, ScannedAt: fixedNow,
+			Problems: []string{"directory buckets do not support object versioning"},
+		},
+	}}
+	fc := &fakeCost{res: cost.Result{
+		Currency: "USD",
+		Buckets: []cost.BucketResult{
+			{EstMonthlyCost: model.Some(0.50)},
+			{EstMonthlyCost: model.Some(0.0)},
+			{EstMonthlyCost: model.Optional[float64]{Value: 0.01, Available: true, Partial: true, Reason: "scan incomplete: throttled"}},
+			{EstMonthlyCost: model.Unavailable[float64]("directory buckets do not support object versioning")},
+		},
+	}}
+	r, err := Run(context.Background(), config.Options{Source: config.SourceLive, Versions: config.VersionsAll},
+		Deps{Discoverer: fakeDisc{}, Live: fl, Cost: fc, Now: func() time.Time { return fixedNow }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fl.gotOpts.Versions != config.VersionsAll {
+		t.Errorf("live options not forwarded: %+v", fl.gotOpts)
+	}
+	if r.Source != "live" || r.Complete() {
+		t.Errorf("source=%s complete=%v", r.Source, r.Complete())
+	}
+	full := r.Buckets[0]
+	if full.Status != model.StatusOK || full.ObjectCount != model.Some(int64(5)) || !full.LastModified.Available || len(full.Classes) != 2 || !full.Classes[0].ObjectCount.Available {
+		t.Errorf("full bucket = %+v", full)
+	}
+	if !strings.Contains(full.Population, "all versions") {
+		t.Errorf("population = %q", full.Population)
+	}
+	if r.Buckets[1].LastModified.Available || r.Buckets[1].SizeBytes != model.Some(int64(0)) {
+		t.Errorf("empty bucket = %+v", r.Buckets[1])
+	}
+	if r.Buckets[2].Status != model.StatusPartial || !r.Buckets[2].ObjectCount.Partial {
+		t.Errorf("partial bucket = %+v", r.Buckets[2])
+	}
+	if len(fc.got[2].Unpriceable) == 0 {
+		t.Errorf("partial scan should mark cost input unpriceable: %+v", fc.got[2])
+	}
+	if r.Buckets[3].Status != model.StatusFailed || r.Buckets[3].ObjectCount.Available {
+		t.Errorf("failed bucket = %+v", r.Buckets[3])
+	}
+	joined := strings.Join(r.Notes, " ")
+	for _, want := range []string{"non-snapshot-consistent", "LIST request charges", "Delete markers"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("live notes missing %q: %s", want, joined)
+		}
 	}
 }
 

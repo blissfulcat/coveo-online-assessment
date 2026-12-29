@@ -10,6 +10,7 @@ import (
 	"github.com/blissfulcat/coveo-online-assessment/internal/config"
 	"github.com/blissfulcat/coveo-online-assessment/internal/cost"
 	"github.com/blissfulcat/coveo-online-assessment/internal/discovery"
+	"github.com/blissfulcat/coveo-online-assessment/internal/live"
 	"github.com/blissfulcat/coveo-online-assessment/internal/metrics"
 	"github.com/blissfulcat/coveo-online-assessment/internal/model"
 	"github.com/blissfulcat/coveo-online-assessment/internal/storageclass"
@@ -30,10 +31,16 @@ type CostEstimator interface {
 	Estimate(ctx context.Context, inputs []cost.BucketInput) cost.Result
 }
 
+// LiveScanner lists S3 objects directly.
+type LiveScanner interface {
+	Scan(ctx context.Context, buckets []discovery.Bucket, opts live.Options) []live.Result
+}
+
 // Deps are the collaborators Run needs; tests substitute fakes.
 type Deps struct {
 	Discoverer BucketDiscoverer
 	Metrics    MetricsCollector
+	Live       LiveScanner
 	Cost       CostEstimator
 	Now        func() time.Time
 }
@@ -57,6 +64,8 @@ func Run(ctx context.Context, o config.Options, d Deps) (model.Report, error) {
 	switch o.Source {
 	case config.SourceMetrics:
 		return runMetrics(ctx, o, d, now().UTC())
+	case config.SourceLive:
+		return runLive(ctx, o, d, now().UTC())
 	default:
 		return model.Report{}, fmt.Errorf("--source %s is not implemented yet", o.Source)
 	}
@@ -87,35 +96,165 @@ func runMetrics(ctx context.Context, o config.Options, d Deps, now time.Time) (m
 	for _, u := range usages {
 		report.Buckets = append(report.Buckets, metricsBucket(u, o))
 	}
-	if d.Cost != nil {
-		inputs := make([]cost.BucketInput, len(usages))
-		for i, u := range usages {
-			inputs[i] = cost.FromMetricsUsage(u, o.StorageClasses)
+	inputs := make([]cost.BucketInput, len(usages))
+	for i, u := range usages {
+		inputs[i] = cost.FromMetricsUsage(u, o.StorageClasses)
+	}
+	if err := attachCosts(ctx, d.Cost, &report, inputs); err != nil {
+		return model.Report{}, err
+	}
+	return report, nil
+}
+
+func runLive(ctx context.Context, o config.Options, d Deps, now time.Time) (model.Report, error) {
+	disc, err := d.Discoverer.Discover(ctx, o)
+	if err != nil {
+		return model.Report{}, err
+	}
+	if d.Live == nil {
+		return model.Report{}, fmt.Errorf("live scanner is not configured")
+	}
+	results := d.Live.Scan(ctx, disc.Buckets, live.Options{
+		Prefix:   o.Prefix,
+		Classes:  o.StorageClasses,
+		Versions: o.Versions,
+	})
+	if err := ctx.Err(); err != nil {
+		return model.Report{}, err
+	}
+
+	report := model.Report{
+		Source:      string(config.SourceLive),
+		GeneratedAt: now,
+		Currency:    "USD",
+		Selection:   selection(o),
+		Issues:      append([]model.Issue(nil), disc.Issues...),
+		Notes: append([]string{
+			"Live scans are non-snapshot-consistent: concurrent writes or deletes during scanning can affect totals.",
+			"Multi-million-object live scans can be slow and incur S3 LIST request charges; use --source metrics or --source inventory when possible.",
+			"Delete markers are excluded. SIZE shows object payload bytes; cost estimates include 128 KiB minimum billable size padding (IA/Glacier IR) and 40 KiB/object metadata overhead (Glacier/Deep Archive).",
+		}, disc.Notes...),
+	}
+	inputs := make([]cost.BucketInput, len(results))
+	for i, r := range results {
+		report.Buckets = append(report.Buckets, liveBucket(r, o))
+		var classUsage []cost.ClassUsage
+		for _, cl := range r.Classes {
+			classUsage = append(classUsage, cost.ClassUsage{
+				Class:                cl.Class,
+				ObjectCount:          cl.ObjectCount,
+				SizeBytes:            cl.SizeBytes,
+				MinSizeOverheadBytes: cl.MinSizeOverheadBytes,
+			})
 		}
-		costRes := d.Cost.Estimate(ctx, inputs)
-		if err := ctx.Err(); err != nil {
-			return model.Report{}, err
+		var unpriceable []string
+		if r.Partial {
+			unpriceable = append(unpriceable, r.Problems...)
 		}
-		if costRes.Currency != "" {
-			report.Currency = costRes.Currency
+		reason := ""
+		if !r.HasData && len(r.Problems) > 0 {
+			reason = r.Problems[0]
 		}
-		report.Issues = append(report.Issues, costRes.Issues...)
-		report.Notes = append(report.Notes, costRes.Notes...)
-		for i := range report.Buckets {
-			if i >= len(costRes.Buckets) {
-				break
-			}
-			cr := costRes.Buckets[i]
-			report.Buckets[i].EstMonthlyCost = cr.EstMonthlyCost
-			if len(cr.Issues) > 0 {
-				report.Buckets[i].Issues = append(report.Buckets[i].Issues, cr.Issues...)
-				if report.Buckets[i].Status == model.StatusOK {
-					report.Buckets[i].Status = model.StatusPartial
-				}
+		inputs[i] = cost.FromClassUsage(r.Bucket.Name, r.Bucket.Region, r.HasData, reason, classUsage, unpriceable)
+	}
+	if err := attachCosts(ctx, d.Cost, &report, inputs); err != nil {
+		return model.Report{}, err
+	}
+	return report, nil
+}
+
+func attachCosts(ctx context.Context, estimator CostEstimator, report *model.Report, inputs []cost.BucketInput) error {
+	if estimator == nil {
+		return nil
+	}
+	costRes := estimator.Estimate(ctx, inputs)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if costRes.Currency != "" {
+		report.Currency = costRes.Currency
+	}
+	report.Issues = append(report.Issues, costRes.Issues...)
+	report.Notes = append(report.Notes, costRes.Notes...)
+	for i := range report.Buckets {
+		if i >= len(costRes.Buckets) {
+			break
+		}
+		cr := costRes.Buckets[i]
+		report.Buckets[i].EstMonthlyCost = cr.EstMonthlyCost
+		if len(cr.Issues) > 0 {
+			report.Buckets[i].Issues = append(report.Buckets[i].Issues, cr.Issues...)
+			if report.Buckets[i].Status == model.StatusOK {
+				report.Buckets[i].Status = model.StatusPartial
 			}
 		}
 	}
-	return report, nil
+	return nil
+}
+
+func liveBucket(r live.Result, o config.Options) model.BucketReport {
+	population := "live object listing (current objects, delete markers excluded)"
+	if o.Versions == config.VersionsAll {
+		population = "live object version listing (all versions, delete markers excluded)"
+	}
+	b := model.BucketReport{
+		Name:           r.Bucket.Name,
+		Region:         r.Bucket.Region,
+		BucketType:     string(r.Bucket.Type),
+		Population:     population,
+		EstMonthlyCost: model.Unavailable[float64](reasonNoCost),
+		Status:         model.StatusOK,
+		Issues:         append([]string(nil), r.Problems...),
+	}
+	if r.Bucket.CreatedAt.IsZero() {
+		b.CreatedAt = model.Unavailable[time.Time]("S3 did not report a creation date")
+	} else {
+		b.CreatedAt = model.Some(r.Bucket.CreatedAt)
+	}
+	if !r.HasData {
+		reason := "live object listing failed"
+		if len(r.Problems) > 0 {
+			reason = r.Problems[0]
+		}
+		b.Status = model.StatusFailed
+		b.ObjectCount = model.Unavailable[int64](reason)
+		b.SizeBytes = model.Unavailable[int64](reason)
+		b.LastModified = model.Unavailable[time.Time](reason)
+		b.AsOf = model.Unavailable[time.Time](reason)
+		return b
+	}
+
+	b.AsOf = model.Some(r.ScannedAt)
+	if r.Partial {
+		reason := "scan incomplete"
+		if len(r.Problems) > 0 {
+			reason = r.Problems[0]
+		}
+		b.Status = model.StatusPartial
+		b.ObjectCount = model.Optional[int64]{Value: r.ObjectCount, Available: true, Partial: true, Reason: reason}
+		b.SizeBytes = model.Optional[int64]{Value: r.SizeBytes, Available: true, Partial: true, Reason: reason}
+		if r.LastModified.IsZero() {
+			b.LastModified = model.Unavailable[time.Time](reason)
+		} else {
+			b.LastModified = model.Optional[time.Time]{Value: r.LastModified, Available: true, Partial: true, Reason: reason}
+		}
+	} else {
+		b.ObjectCount = model.Some(r.ObjectCount)
+		b.SizeBytes = model.Some(r.SizeBytes)
+		if r.LastModified.IsZero() {
+			b.LastModified = model.Unavailable[time.Time]("no matching objects")
+		} else {
+			b.LastModified = model.Some(r.LastModified)
+		}
+	}
+	for _, cl := range r.Classes {
+		b.Classes = append(b.Classes, model.ClassStat{
+			Class:       string(cl.Class),
+			ObjectCount: model.Some(cl.ObjectCount),
+			SizeBytes:   model.Some(cl.SizeBytes),
+		})
+	}
+	return b
 }
 
 func selection(o config.Options) model.Selection {

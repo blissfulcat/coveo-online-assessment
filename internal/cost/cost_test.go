@@ -409,3 +409,44 @@ func TestEstimatorUnknownPartialEmptyAndFilteredNotes(t *testing.T) {
 		}
 	}
 }
+
+func TestFromClassUsageOverheadAndUnpriceable(t *testing.T) {
+	rr := stdRates("us-east-1")
+	rr.Rates[DimExpressOneZone] = []Tier{{0, math.Inf(1), 0.11}}
+
+	in := FromClassUsage("live-bkt", "us-east-1", true, "", []ClassUsage{
+		{Class: storageclass.StandardIA, ObjectCount: 1, SizeBytes: 10 * 1024, MinSizeOverheadBytes: 118 * 1024},
+		{Class: storageclass.Glacier, ObjectCount: 2, SizeBytes: 1024},
+		{Class: storageclass.ExpressOneZone, ObjectCount: 1, SizeBytes: BytesPerGiB},
+		{Class: storageclass.IntelligentTiering, ObjectCount: 1, SizeBytes: BytesPerGiB},
+	}, nil)
+
+	if len(in.Unpriceable) != 1 || !strings.Contains(in.Unpriceable[0], "Intelligent-Tiering") {
+		t.Fatalf("expected Intelligent-Tiering unpriceable warning, got %v", in.Unpriceable)
+	}
+
+	var gotGlacierArchOH, gotGlacierStdOH, gotSIAPad int64
+	for _, c := range in.Components {
+		if !c.Overhead {
+			continue
+		}
+		switch c.Dimension {
+		case DimGlacier:
+			gotGlacierArchOH += c.Bytes
+		case DimStandard:
+			gotGlacierStdOH += c.Bytes
+		case DimStandardIASmall:
+			gotSIAPad += c.Bytes
+		}
+	}
+	if gotSIAPad != 118*1024 || gotGlacierArchOH != 64*1024 || gotGlacierStdOH != 16*1024 {
+		t.Errorf("overhead mismatch: siaPad=%d glacierArch=%d glacierStd=%d", gotSIAPad, gotGlacierArchOH, gotGlacierStdOH)
+	}
+
+	res := (Estimator{Provider: fakeProvider{rates: map[string]RegionRates{"us-east-1": rr}}}).
+		Estimate(context.Background(), []BucketInput{in})
+	b := res.Buckets[0].EstMonthlyCost
+	if !b.Available || !b.Partial || b.Value <= 0 {
+		t.Errorf("expected partial positive cost due to Intelligent-Tiering, got %+v", b)
+	}
+}
