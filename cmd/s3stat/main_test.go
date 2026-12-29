@@ -11,6 +11,7 @@ import (
 
 	"github.com/blissfulcat/coveo-online-assessment/internal/app"
 	"github.com/blissfulcat/coveo-online-assessment/internal/config"
+	"github.com/blissfulcat/coveo-online-assessment/internal/cost"
 	"github.com/blissfulcat/coveo-online-assessment/internal/discovery"
 	"github.com/blissfulcat/coveo-online-assessment/internal/metrics"
 	"github.com/blissfulcat/coveo-online-assessment/internal/model"
@@ -31,6 +32,16 @@ func (f fakeMetrics) Collect(context.Context, []discovery.Bucket) ([]metrics.Usa
 	return f.usages, nil
 }
 
+type fakeCost struct{ amount float64 }
+
+func (f fakeCost) Estimate(_ context.Context, inputs []cost.BucketInput) cost.Result {
+	res := cost.Result{Currency: "USD", Buckets: make([]cost.BucketResult, len(inputs))}
+	for i := range inputs {
+		res.Buckets[i] = cost.BucketResult{EstMonthlyCost: model.Some(f.amount)}
+	}
+	return res
+}
+
 func stubDeps(t *testing.T, d app.Deps, err error) {
 	t.Helper()
 	orig := newDeps
@@ -47,6 +58,7 @@ func healthyDeps() app.Deps {
 			Bucket: b, ObjectCount: &count, HasSize: true, AsOf: time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC),
 			Components: []metrics.Component{{StorageType: "StandardStorage", Class: "STANDARD", Bytes: 2048}},
 		}}},
+		Cost: fakeCost{amount: 0.01},
 	}
 }
 
