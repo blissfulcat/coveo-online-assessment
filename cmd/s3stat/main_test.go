@@ -13,6 +13,7 @@ import (
 	"github.com/blissfulcat/coveo-online-assessment/internal/config"
 	"github.com/blissfulcat/coveo-online-assessment/internal/cost"
 	"github.com/blissfulcat/coveo-online-assessment/internal/discovery"
+	"github.com/blissfulcat/coveo-online-assessment/internal/live"
 	"github.com/blissfulcat/coveo-online-assessment/internal/metrics"
 	"github.com/blissfulcat/coveo-online-assessment/internal/model"
 )
@@ -42,6 +43,12 @@ func (f fakeCost) Estimate(_ context.Context, inputs []cost.BucketInput) cost.Re
 	return res
 }
 
+type fakeLive struct{ results []live.Result }
+
+func (f fakeLive) Scan(context.Context, []discovery.Bucket, live.Options) []live.Result {
+	return f.results
+}
+
 func stubDeps(t *testing.T, d app.Deps, err error) {
 	t.Helper()
 	orig := newDeps
@@ -59,6 +66,11 @@ func healthyDeps() app.Deps {
 			Components: []metrics.Component{{StorageType: "StandardStorage", Class: "STANDARD", Bytes: 2048}},
 		}}},
 		Cost: fakeCost{amount: 0.01},
+		Live: fakeLive{results: []live.Result{{
+			Bucket: b, ObjectCount: 3, SizeBytes: 2048, HasData: true,
+			LastModified: time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC),
+			ScannedAt:    time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC),
+		}}},
 	}
 }
 
@@ -84,7 +96,8 @@ func TestRun(t *testing.T) {
 		{name: "help", args: []string{"--help"}, wantCode: exitOK, wantStdout: "Usage:"},
 		{name: "bad flag value", args: []string{"--source", "x"}, wantCode: exitUsage, wantStderr: "--source"},
 		{name: "credentials error", depsErr: errors.New("no usable AWS credentials"), wantCode: exitFailure, wantStderr: "no usable AWS credentials"},
-		{name: "unimplemented source", args: []string{"--source", "live"}, deps: ptr(healthyDeps()), wantCode: exitFailure, wantStderr: "not implemented yet"},
+		{name: "unimplemented source", args: []string{"--source", "inventory"}, deps: ptr(healthyDeps()), wantCode: exitFailure, wantStderr: "not implemented yet"},
+		{name: "live source", args: []string{"--source", "live"}, deps: ptr(healthyDeps()), wantCode: exitOK, wantStdout: "demo"},
 		{name: "complete result", deps: ptr(healthyDeps()), wantCode: exitOK, wantStdout: "demo"},
 		{name: "partial result exits non-zero but still prints", deps: ptr(partialDeps()), wantCode: exitFailure, wantStdout: "demo", wantStderr: "incomplete"},
 	}
