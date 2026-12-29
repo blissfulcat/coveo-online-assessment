@@ -10,6 +10,7 @@ import (
 	"github.com/blissfulcat/coveo-online-assessment/internal/config"
 	"github.com/blissfulcat/coveo-online-assessment/internal/cost"
 	"github.com/blissfulcat/coveo-online-assessment/internal/discovery"
+	"github.com/blissfulcat/coveo-online-assessment/internal/inventory"
 	"github.com/blissfulcat/coveo-online-assessment/internal/live"
 	"github.com/blissfulcat/coveo-online-assessment/internal/metrics"
 	"github.com/blissfulcat/coveo-online-assessment/internal/model"
@@ -174,9 +175,79 @@ func TestRunDiscoveryError(t *testing.T) {
 }
 
 func TestRunUnimplementedSource(t *testing.T) {
-	_, err := Run(context.Background(), config.Options{Source: config.SourceInventory}, Deps{})
+	_, err := Run(context.Background(), config.Options{Source: config.Source("unknown")}, Deps{})
 	if err == nil || !strings.Contains(err.Error(), "not implemented") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+type fakeInv struct {
+	results []inventory.Result
+	gotOpts inventory.Options
+}
+
+func (f *fakeInv) Read(_ context.Context, _ []discovery.Bucket, opts inventory.Options) []inventory.Result {
+	f.gotOpts = opts
+	return f.results
+}
+
+func TestRunInventoryHappyPathMissingFieldsAndUnavailable(t *testing.T) {
+	mod := fixedNow.Add(-12 * time.Hour)
+	created := fixedNow.Add(-6 * time.Hour)
+	fi := &fakeInv{results: []inventory.Result{
+		{
+			Bucket:            discovery.Bucket{Name: "inv-ok", Region: "us-east-1", Type: discovery.GeneralPurpose, CreatedAt: fixedNow.Add(-48 * time.Hour)},
+			ConfigID:          "daily",
+			Format:            "Parquet",
+			ManifestCreatedAt: created,
+			ObjectCount:       4, SizeBytes: 4096, LastModified: mod,
+			HasData: true, HasSize: true, HasLastModified: true, HasStorageClass: true,
+			Classes: []inventory.ClassStat{{Class: storageclass.Standard, ObjectCount: 4, SizeBytes: 4096, LastModified: mod}},
+		},
+		{
+			Bucket:            discovery.Bucket{Name: "inv-nosize", Region: "us-east-1", Type: discovery.GeneralPurpose},
+			ConfigID:          "minimal",
+			ManifestCreatedAt: created,
+			ObjectCount:       2,
+			HasData:           true, HasSize: false, HasLastModified: false, HasStorageClass: false,
+			Problems: []string{"inventory report omits the optional Size field"},
+		},
+		{
+			Bucket:   discovery.Bucket{Name: "inv-missing", Region: "us-east-1", Type: discovery.GeneralPurpose},
+			HasData:  false,
+			Problems: []string{"no enabled S3 Inventory configuration found for this bucket"},
+		},
+	}}
+	fc := &fakeCost{res: cost.Result{
+		Currency: "USD",
+		Buckets: []cost.BucketResult{
+			{EstMonthlyCost: model.Some(0.25)},
+			{EstMonthlyCost: model.Unavailable[float64]("inventory report omits the optional Size field")},
+			{EstMonthlyCost: model.Unavailable[float64]("no enabled S3 Inventory configuration found for this bucket")},
+		},
+	}}
+	r, err := Run(context.Background(), config.Options{Source: config.SourceInventory, Versions: config.VersionsCurrent},
+		Deps{Discoverer: fakeDisc{}, Inventory: fi, Cost: fc, Now: func() time.Time { return fixedNow }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Source != "inventory" || r.Complete() {
+		t.Errorf("source=%s complete=%v", r.Source, r.Complete())
+	}
+	if b := r.Buckets[0]; b.Status != model.StatusOK || !b.AsOf.Value.Equal(created) || b.EstMonthlyCost != model.Some(0.25) {
+		t.Errorf("inv-ok = %+v", b)
+	}
+	if b := r.Buckets[1]; b.Status != model.StatusPartial || b.SizeBytes.Available || b.LastModified.Available || fc.got[1].HasUsage {
+		t.Errorf("inv-nosize = %+v, costIn=%+v", b, fc.got[1])
+	}
+	if b := r.Buckets[2]; b.Status != model.StatusFailed || b.ObjectCount.Available {
+		t.Errorf("inv-missing = %+v", b)
+	}
+	joined := strings.Join(r.Notes, " ")
+	for _, want := range []string{"eventually consistent", "no silent fallback"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("inventory notes missing %q: %s", want, joined)
+		}
 	}
 }
 

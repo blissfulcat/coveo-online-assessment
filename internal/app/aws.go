@@ -7,6 +7,7 @@ import (
 	"github.com/blissfulcat/coveo-online-assessment/internal/config"
 	"github.com/blissfulcat/coveo-online-assessment/internal/cost"
 	"github.com/blissfulcat/coveo-online-assessment/internal/discovery"
+	"github.com/blissfulcat/coveo-online-assessment/internal/inventory"
 	"github.com/blissfulcat/coveo-online-assessment/internal/live"
 	"github.com/blissfulcat/coveo-online-assessment/internal/metrics"
 )
@@ -28,6 +29,11 @@ func NewAWSDeps(ctx context.Context, o config.Options, appVersion string) (Deps,
 			ClientFor:   func(region string) metrics.CloudWatchAPI { return f.CloudWatch(region) },
 			Concurrency: o.Concurrency,
 			Classes:     o.StorageClasses,
+		},
+		Inventory: inventory.Reader{
+			ClientFor:     func(region string) inventory.S3API { return f.S3(region) },
+			DefaultRegion: f.DefaultRegion(),
+			Concurrency:   o.Concurrency,
 		},
 		Live: live.Scanner{
 			ClientFor:   func(region string) live.S3API { return f.S3(region) },
