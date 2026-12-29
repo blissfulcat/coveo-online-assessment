@@ -2,8 +2,8 @@
 
 Fast S3 storage analysis CLI: per-bucket size, object counts, storage-class breakdown and estimated monthly cost.
 
-> Work in progress. Implemented so far: CLI, discovery (incl. directory buckets), CloudWatch `metrics` source, monthly storage cost estimation, table/JSON output.
-> Coming next: `live` scan, S3 Inventory source.
+> Work in progress. Implemented so far: CLI, discovery (incl. directory buckets), CloudWatch `metrics` source, `live` scan, monthly storage cost estimation, table/JSON output.
+> Coming next: S3 Inventory source.
 
 ## Usage
 
