@@ -433,7 +433,7 @@ func (e Estimator) buildNotes(pubDates map[string]bool, hasOverhead bool) []stri
 
 	scope := "Storage components only"
 	if hasOverhead {
-		scope += " (including CloudWatch billing overhead bytes where reported)"
+		scope += " (including applicable storage billing overhead bytes)"
 	}
 	scope += "; omits API requests, data retrieval/restore, data transfer, Intelligent-Tiering monitoring/automation, " +
 		"minimum storage duration/early deletion, replication, S3 Inventory/Tags, Free Tier and custom discounts."

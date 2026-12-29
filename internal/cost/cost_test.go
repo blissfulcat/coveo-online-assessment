@@ -449,4 +449,11 @@ func TestFromClassUsageOverheadAndUnpriceable(t *testing.T) {
 	if !b.Available || !b.Partial || b.Value <= 0 {
 		t.Errorf("expected partial positive cost due to Intelligent-Tiering, got %+v", b)
 	}
+	joinedNotes := strings.Join(res.Notes, " ")
+	if !strings.Contains(joinedNotes, "overhead") {
+		t.Errorf("notes should mention overhead: %s", joinedNotes)
+	}
+	if strings.Contains(joinedNotes, "CloudWatch") {
+		t.Errorf("overhead note should not mention CloudWatch: %s", joinedNotes)
+	}
 }
