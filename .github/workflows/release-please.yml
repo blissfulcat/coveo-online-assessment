@@ -4,6 +4,14 @@ run-name: "${{ github.event_name == 'workflow_dispatch' && format('Release · {0
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - ".agents/**"
+      - ".github/**"
+      - "docs/**"
+      - "LICENSE"
+      - ".editorconfig"
+      - ".gitignore"
   workflow_dispatch:
     inputs:
       tag:
