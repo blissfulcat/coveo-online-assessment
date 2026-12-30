@@ -24,6 +24,3 @@ Project rules for coding agents working in `s3stat`.
   - `govulncheck ./...` (no vulnerabilities found)
   - `make bench` when touching hot paths (`metrics`, `live`, `inventory`, `cost`)
   - `make cross` (all 6 release targets: `linux`/`darwin`/`windows` × `amd64`/`arm64`)
-
-## Workspace skills
-Repo-native cleanup skills live under `.agents/skills/` (`slop-clean`, `code-cleanup`, `deslop`). See [`.agents/skills/README.md`](.agents/skills/README.md).
