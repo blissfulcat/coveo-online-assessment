@@ -10,7 +10,7 @@ description: >-
 
 # code-cleanup (s3stat)
 
-Diff-focused comment and boilerplate cleanup tailored for `s3stat` (Go 1.27, `golangci-lint` v2.16).
+Diff-focused comment and boilerplate cleanup tailored for `s3stat` (Go 1.27, `golangci-lint` v2.16). Follow the shared project invariants in [`AGENTS.md`](../../../AGENTS.md).
 
 ## Scope
 
@@ -18,6 +18,7 @@ Diff-focused comment and boilerplate cleanup tailored for `s3stat` (Go 1.27, `go
   ```sh
   git diff main...HEAD -- '*.go'
   ```
+  *(On Windows PowerShell, use double quotes: `git diff main...HEAD -- "*.go"`.)*
 - Only scan the entire repo when the user explicitly requests a full-repo audit.
 
 ## Checklist
@@ -31,19 +32,17 @@ Diff-focused comment and boilerplate cleanup tailored for `s3stat` (Go 1.27, `go
    - Simplify verbose clamping (`if limit < 1 { limit = 1 }`) to `max(1, limit)`.
    - Remove redundant `else` branches after early returns when doing so improves readability.
 
-## Guardrails
+## Skill-specific guardrails
 
-- **Never strip exported godoc comments**: `revive` in `.golangci.yml` requires doc comments on exported types, functions, methods, and constants.
-- **Keep "why" comments**: Preserve comments explaining non-obvious AWS API behavior (daily CloudWatch lag, billing-oriented populations, directory bucket prefix rules), concurrency invariants/gates, and `//nolint:` justifications.
-- **Do not edit golden fixtures** (`internal/render/testdata/*.golden`) or alter runtime behavior.
+- Only remove comments that restate *what* the code does; keep comments explaining *why* (AWS API caveats, concurrency invariants/gates, `//nolint:` reasons).
 
 ## Verification
 
 Run after applying changes:
 
 ```sh
-gofmt -l .                  # must be empty
+gofmt -l .                   # must be empty
 go vet ./...
 go test -race -count=1 ./... # omit -race on Windows without CGO
-golangci-lint run           # expects v2.16 config; 0 issues
+golangci-lint run            # expects v2.16 config; 0 issues
 ```

@@ -10,7 +10,7 @@ description: >-
 
 # deslop (s3stat)
 
-Structural refactoring pass tailored for the `s3stat` Go codebase (Go 1.27, `golangci-lint` v2.16, `goreleaser` v2).
+Structural refactoring pass tailored for `s3stat` (Go 1.27, `golangci-lint` v2.16, `goreleaser` v2). Follow the shared project invariants in [`AGENTS.md`](../../../AGENTS.md).
 
 ## Targets
 
@@ -37,25 +37,23 @@ Focus only on production files exceeding roughly 350–400 lines that mix distin
    - Keep function and file names concise and aligned with Go conventions and existing repo naming.
    - Move code cleanly without changing logic during the same commit.
 
-## Guardrails
+## Stop conditions
 
-- **Do not over-fragment**: Leave files under ~300 lines intact unless they clearly mix unrelated concerns.
-- **Preserve all public APIs and contracts**: Exported types/functions, CLI flags, JSON schema (`schema_version`), table columns, `internal/render/testdata/*.golden`, and exit codes (`0`/`1`/`2`) must remain identical.
-- **Keep `revive` godoc comments** on all exported symbols and maintain read-only AWS semantics.
+- Leave files under ~300 lines intact unless they clearly mix unrelated concerns.
+- **Do not split** if doing so requires exporting previously unexported symbols or introducing circular imports.
 
 ## Verification
 
-Run every check matching `.github/workflows/ci.yml`:
+Run every check matching `.github/workflows/ci.yml` and `Makefile`:
 
 ```sh
-gofmt -l .                  # must be empty
+gofmt -l .                   # must be empty
 go vet ./...
 go test -race -count=1 ./... # omit -race on Windows without CGO
-golangci-lint run           # expects v2.16 config; 0 issues
-govulncheck ./...           # no vulnerabilities found
-CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -o /dev/null ./cmd/s3stat
-CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -trimpath -o /dev/null ./cmd/s3stat
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o /dev/null ./cmd/s3stat
+golangci-lint run            # expects v2.16 config; 0 issues
+govulncheck ./...            # no vulnerabilities found
+make bench                   # when touching hot paths (metrics, live, inventory, cost)
+make cross                   # all 6 release targets: linux/darwin/windows x amd64/arm64
 ```
 
-On Windows PowerShell, build to a temporary file path outside the repo and delete it afterward instead of `/dev/null`.
+*(On Windows PowerShell without `make`, run the 6 `CGO_ENABLED=0 GOOS=... GOARCH=... go build -trimpath -o <temp> ./cmd/s3stat` commands targeting a temp directory outside the repo and delete it afterward.)*

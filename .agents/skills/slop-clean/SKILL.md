@@ -10,7 +10,7 @@ description: >-
 
 # slop-clean (s3stat)
 
-Bounded cleanup pass tailored for the `s3stat` Go codebase (Go 1.27, `golangci-lint` v2.16, `govulncheck`).
+Bounded cleanup pass tailored for `s3stat` (Go 1.27, `golangci-lint` v2.16, `govulncheck`). Follow the shared project invariants in [`AGENTS.md`](../../../AGENTS.md).
 
 ## Modes
 
@@ -28,23 +28,17 @@ Bounded cleanup pass tailored for the `s3stat` Go codebase (Go 1.27, `golangci-l
    - Centralize shared S3 rules (such as storage-class metadata or minimum-billable-size calculations) in `internal/storageclass` or the owning package instead of copying constants across sources.
 4. **Dead code and weak tests**
    - Check for packages with no unit tests (`go test ./...` showing `[no test files]`) and add deterministic offline tests using narrow interfaces/mocks or `t.Setenv` isolation (`AWS_EC2_METADATA_DISABLED=true`, temp config/credentials paths).
-   - Verify tests check unavailable/partial semantics explicitly, never treating missing metrics as zero.
-
-## Guardrails
-
-- **Preserve exported godoc comments**: `revive` is enabled in `.golangci.yml` and CI will fail if exported symbols lose doc comments.
-- **Preserve `//nolint:` justifications** and genuine rationale comments (AWS caveats, concurrency determinism gates).
-- **Do not touch golden fixtures** (`internal/render/testdata/*.golden`) or change CLI flags, JSON schema, table columns, or exit codes (`0` ok, `1` failure/incomplete, `2` usage).
-- **Read-only AWS invariant**: Never introduce mutating AWS SDK calls or live AWS calls in unit tests.
+   - Verify tests assert unavailable/partial semantics explicitly, never treating missing metrics as zero.
 
 ## Verification
 
-Run every check before finishing (match `.github/workflows/ci.yml`):
+Run every check before finishing (plus `make bench` when touching `metrics`, `live`, `inventory`, or `cost`):
 
 ```sh
-gofmt -l .                  # must be empty
+gofmt -l .                   # must be empty
 go vet ./...
 go test -race -count=1 ./... # omit -race on Windows without CGO
-golangci-lint run           # expects v2.16 config; 0 issues
-govulncheck ./...           # no vulnerabilities found
+golangci-lint run            # expects v2.16 config; 0 issues
+govulncheck ./...            # no vulnerabilities found
+make bench                   # when touching hot paths
 ```
