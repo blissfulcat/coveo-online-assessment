@@ -6,6 +6,7 @@ package metrics
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -125,10 +126,7 @@ func (c Collector) Collect(ctx context.Context, buckets []discovery.Bucket) ([]U
 		issues []model.Issue
 		wg     sync.WaitGroup
 	)
-	limit := c.Concurrency
-	if limit < 1 {
-		limit = 1
-	}
+	limit := max(1, c.Concurrency)
 	sem := make(chan struct{}, limit)
 	for _, region := range regions {
 		wg.Add(1)
@@ -174,31 +172,12 @@ func (c Collector) collectRegion(ctx context.Context, region string, idx []int, 
 	end := c.now()
 	start := end.Add(-lookback).Truncate(period)
 	var (
-		batches [][]metricRef
-		batch   []metricRef
-	)
-	for _, r := range refs {
-		batch = append(batch, r)
-		if len(batch) == maxQueriesPerCall {
-			batches = append(batches, batch)
-			batch = nil
-		}
-	}
-	if len(batch) > 0 {
-		batches = append(batches, batch)
-	}
-
-	type point struct {
-		ts  time.Time
-		val float64
-	}
-	var (
 		mu       sync.Mutex
-		latest   = map[metricRef]point{}
+		latest   = map[metricRef]sample{}
 		firstErr error
 		wg       sync.WaitGroup
 	)
-	for _, b := range batches {
+	for b := range slices.Chunk(refs, maxQueriesPerCall) {
 		wg.Add(1)
 		go func(b []metricRef) {
 			defer wg.Done()
@@ -218,7 +197,7 @@ func (c Collector) collectRegion(ctx context.Context, region string, idx []int, 
 				return
 			}
 			for ref, p := range got {
-				latest[ref] = point(p)
+				latest[ref] = p
 			}
 		}(b)
 	}

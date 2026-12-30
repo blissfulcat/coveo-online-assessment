@@ -108,10 +108,6 @@ func names(r Result) []string {
 	return out
 }
 
-func equal(a, b []string) bool {
-	return slices.Equal(a, b)
-}
-
 func TestDiscoverPaginatesAndSorts(t *testing.T) {
 	f := &fakeS3{listPages: [][]types.Bucket{
 		{bkt("c", "us-east-1"), bkt("a", "us-west-2")},
@@ -121,7 +117,7 @@ func TestDiscoverPaginatesAndSorts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !equal(names(res), []string{"a", "b", "c"}) {
+	if !slices.Equal(names(res), []string{"a", "b", "c"}) {
 		t.Errorf("buckets = %v", names(res))
 	}
 	if f.listCalls != 2 {
@@ -144,7 +140,7 @@ func TestDiscoverNameFilter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !equal(names(res), []string{"logs-a", "logs-b"}) {
+	if !slices.Equal(names(res), []string{"logs-a", "logs-b"}) {
 		t.Errorf("buckets = %v", names(res))
 	}
 }
@@ -155,7 +151,7 @@ func TestDiscoverRegionFilter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !equal(names(res), []string{"b"}) {
+	if !slices.Equal(names(res), []string{"b"}) {
 		t.Errorf("buckets = %v", names(res))
 	}
 }
@@ -200,7 +196,7 @@ func TestDiscoverKeepsUnresolvedBucketWhenRegionFiltered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !equal(names(res), []string{"mystery"}) || len(res.Issues) == 0 {
+	if !slices.Equal(names(res), []string{"mystery"}) || len(res.Issues) == 0 {
 		t.Errorf("bucket with unknown region must be kept and flagged: %v %+v", names(res), res.Issues)
 	}
 }
@@ -223,7 +219,7 @@ func TestDiscoverDirectoryBucketsImplicitRegions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !equal(names(res), []string{"fast--use1-az4--x-s3", "fast2--use1-az4--x-s3", "gp"}) {
+	if !slices.Equal(names(res), []string{"fast--use1-az4--x-s3", "fast2--use1-az4--x-s3", "gp"}) {
 		t.Errorf("buckets = %v", names(res))
 	}
 	if res.Buckets[0].Type != Directory || res.Buckets[0].Region != "us-east-1" {

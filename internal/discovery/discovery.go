@@ -268,9 +268,7 @@ func (d Discoverer) listDirectoryInRegion(ctx context.Context, o config.Options,
 // forEach runs fn for 0..n-1 with at most limit concurrent calls and stops
 // scheduling new work once ctx is cancelled.
 func forEach(ctx context.Context, limit, n int, fn func(i int)) {
-	if limit < 1 {
-		limit = 1
-	}
+	limit = max(1, limit)
 	sem := make(chan struct{}, limit)
 	var wg sync.WaitGroup
 	for i := 0; i < n; i++ {
