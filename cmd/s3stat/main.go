@@ -16,7 +16,7 @@ import (
 	"github.com/blissfulcat/coveo-online-assessment/internal/render"
 )
 
-// Populated at build time via -ldflags (see .goreleaser.yaml and Makefile).
+// Populated at build time via -ldflags (see .github/goreleaser.yaml and Makefile).
 var (
 	version = "dev"
 	commit  = "none"

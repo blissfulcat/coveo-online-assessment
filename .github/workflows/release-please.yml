@@ -7,7 +7,11 @@ on:
     paths-ignore:
       - "**/*.md"
       - ".agents/**"
-      - ".github/**"
+      - ".github/CODEOWNERS"
+      - ".github/dependabot.yml"
+      - ".github/pull_request_template.md"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/pr-title.yml"
       - "docs/**"
       - "LICENSE"
       - ".editorconfig"
@@ -34,8 +38,8 @@ jobs:
       - id: rp
         uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
+          config-file: .github/release-please-config.json
+          manifest-file: .github/release-please-manifest.json
 
   # Tags created with GITHUB_TOKEN do not trigger other workflows,
   # so binaries are built and attached in this same workflow run.
@@ -54,6 +58,6 @@ jobs:
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.7
-          args: release --clean
+          args: release --clean -f .github/goreleaser.yaml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
