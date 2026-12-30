@@ -10,6 +10,8 @@ on:
       - ".editorconfig"
       - ".github/CODEOWNERS"
       - ".github/pull_request_template.md"
+      - ".github/release-please-config.json"
+      - ".github/release-please-manifest.json"
   push:
     branches: [main]
     paths-ignore:
@@ -20,6 +22,8 @@ on:
       - ".editorconfig"
       - ".github/CODEOWNERS"
       - ".github/pull_request_template.md"
+      - ".github/release-please-config.json"
+      - ".github/release-please-manifest.json"
 
 permissions:
   contents: read
@@ -53,7 +57,7 @@ jobs:
             FILES=$(git diff --name-only "$PR_BASE_SHA...$PR_HEAD_SHA")
             while IFS= read -r f; do
               case "$f" in
-                .goreleaser.yaml|go.mod|go.sum|.github/workflows/*)
+                .github/goreleaser.yaml|go.mod|go.sum|.github/workflows/*)
                   run=true
                   break
                   ;;
@@ -172,5 +176,5 @@ jobs:
       - env:
           GOCACHE: ${{ runner.temp }}/gocache
         run: |
-          goreleaser check
-          goreleaser build --snapshot --clean --single-target
+          goreleaser check -f .github/goreleaser.yaml
+          goreleaser build -f .github/goreleaser.yaml --snapshot --clean --single-target
