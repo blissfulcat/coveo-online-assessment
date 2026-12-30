@@ -4,7 +4,6 @@ on:
   pull_request:
     paths-ignore:
       - "**/*.md"
-      - ".agents/**"
       - "docs/**"
       - "LICENSE"
       - ".editorconfig"
@@ -16,7 +15,6 @@ on:
     branches: [main]
     paths-ignore:
       - "**/*.md"
-      - ".agents/**"
       - "docs/**"
       - "LICENSE"
       - ".editorconfig"
