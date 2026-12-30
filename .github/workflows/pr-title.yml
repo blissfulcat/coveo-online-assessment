@@ -1,4 +1,5 @@
 name: PR title
+run-name: ${{ format('PR title · #{0}: {1}', github.event.pull_request.number, github.event.pull_request.title) }}
 
 # release-please derives versions from Conventional Commit messages.
 # With squash-merge, the PR title becomes the commit message, so lint it.

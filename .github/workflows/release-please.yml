@@ -1,4 +1,5 @@
 name: Release
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Release · build binaries for {0} (@{1})', inputs.tag, github.actor) || format('Release · check release-please on {0} (@{1})', github.ref_name, github.actor) }}
 
 on:
   push:
