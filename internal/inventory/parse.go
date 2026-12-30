@@ -17,8 +17,6 @@ import (
 	"github.com/blissfulcat/coveo-online-assessment/internal/storageclass"
 )
 
-const minBillableSizeBytes int64 = 128 * 1024
-
 // columnMap records which inventory columns exist and their positions.
 type columnMap struct {
 	keyIdx          int
@@ -147,9 +145,7 @@ func (a *accumulator) add(key string, size int64, mod time.Time, isLatest, isDel
 	st.ObjectCount++
 	if a.cols.hasSize {
 		st.SizeBytes += size
-		if (cl == storageclass.StandardIA || cl == storageclass.OneZoneIA || cl == storageclass.GlacierIR) && size < minBillableSizeBytes {
-			st.MinSizeOverheadBytes += minBillableSizeBytes - size
-		}
+		st.MinSizeOverheadBytes += storageclass.MinBillableSizeOverhead(cl, size)
 	}
 	if a.cols.hasLastModified && mod.After(st.LastModified) {
 		st.LastModified = mod
@@ -204,11 +200,11 @@ func parseManifestFile(
 		_ = out.Body.Close()
 	}()
 
-	switch strings.ToUpper(strings.TrimSpace(format)) {
+	switch formatUpper := strings.ToUpper(strings.TrimSpace(format)); formatUpper {
 	case "CSV":
 		defer func() { <-sem }()
 		return parseCSVStream(out.Body, key, defaultClass, opts, csvSchema)
-	case "PARQUET":
+	case "PARQUET", "ORC":
 		tmp, size, err := streamToTemp(out.Body)
 		<-sem
 		if err != nil {
@@ -218,17 +214,9 @@ func parseManifestFile(
 			_ = tmp.Close()
 			_ = os.Remove(tmp.Name())
 		}()
-		return parseParquetFile(tmp, size, defaultClass, opts)
-	case "ORC":
-		tmp, size, err := streamToTemp(out.Body)
-		<-sem
-		if err != nil {
-			return parsedFile{}, err
+		if formatUpper == "PARQUET" {
+			return parseParquetFile(tmp, size, defaultClass, opts)
 		}
-		defer func() {
-			_ = tmp.Close()
-			_ = os.Remove(tmp.Name())
-		}()
 		return parseORCFile(tmp, size, defaultClass, opts)
 	default:
 		<-sem

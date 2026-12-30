@@ -22,6 +22,19 @@ const (
 	ExpressOneZone     Class = "EXPRESS_ONEZONE"
 )
 
+// MinBillableSizeBytes is the 128 KiB minimum billable object size for
+// STANDARD_IA, ONEZONE_IA and GLACIER_IR.
+const MinBillableSizeBytes int64 = 128 * 1024
+
+// MinBillableSizeOverhead returns the minimum-size billing padding bytes for
+// an object of the given class and payload size.
+func MinBillableSizeOverhead(c Class, size int64) int64 {
+	if (c == StandardIA || c == OneZoneIA || c == GlacierIR) && size < MinBillableSizeBytes {
+		return MinBillableSizeBytes - size
+	}
+	return 0
+}
+
 // All returns every known storage class in a stable order.
 func All() []Class {
 	return []Class{

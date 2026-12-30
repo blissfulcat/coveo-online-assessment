@@ -326,10 +326,7 @@ func matchDimension(attrs map[string]string, specs map[Dimension]usageSpec) (Dim
 		return "", false
 	}
 	vol := attrs["volumeType"]
-	if vol == "" {
-		return dim, spec.allowEmptyVolume
-	}
-	if len(spec.volumeTypes) == 0 {
+	if vol == "" || len(spec.volumeTypes) == 0 {
 		return dim, spec.allowEmptyVolume
 	}
 	return dim, slices.Contains(spec.volumeTypes, vol)

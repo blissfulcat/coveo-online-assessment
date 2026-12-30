@@ -20,12 +20,7 @@ import (
 	"github.com/blissfulcat/coveo-online-assessment/internal/storageclass"
 )
 
-const (
-	// minBillableSizeBytes is the 128 KiB minimum billable object size for
-	// STANDARD_IA, ONEZONE_IA and GLACIER_IR.
-	minBillableSizeBytes int64 = 128 * 1024
-	maxKeys              int32 = 1000
-)
+const maxKeys int32 = 1000
 
 // S3API is the subset of the S3 client used by the live scanner.
 type S3API interface {
@@ -375,9 +370,7 @@ func (a *accumulator) add(key string, size int64, mod time.Time, rawClass string
 	}
 	st.ObjectCount++
 	st.SizeBytes += size
-	if hasMinBillableSize(cl) && size < minBillableSizeBytes {
-		st.MinSizeOverheadBytes += minBillableSizeBytes - size
-	}
+	st.MinSizeOverheadBytes += storageclass.MinBillableSizeOverhead(cl, size)
 	if mod.After(st.LastModified) {
 		st.LastModified = mod
 	}
@@ -398,10 +391,6 @@ func (a *accumulator) merge(other *accumulator) {
 			st.LastModified = ost.LastModified
 		}
 	}
-}
-
-func hasMinBillableSize(cl storageclass.Class) bool {
-	return cl == storageclass.StandardIA || cl == storageclass.OneZoneIA || cl == storageclass.GlacierIR
 }
 
 func finalizeResult(b discovery.Bucket, scannedAt time.Time, acc *accumulator, pages int, err error) Result {

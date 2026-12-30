@@ -274,7 +274,7 @@ func TestReadCSVGzipURLEncodingVersionsAndFilters(t *testing.T) {
 	if !r.HasData || r.Partial || r.ObjectCount != 1 || r.SizeBytes != 10240 || r.Format != "CSV" {
 		t.Fatalf("CSV current+prefix = %+v", r)
 	}
-	if r.Classes[0].MinSizeOverheadBytes != minBillableSizeBytes-10240 {
+	if r.Classes[0].MinSizeOverheadBytes != storageclass.MinBillableSizeBytes-10240 {
 		t.Errorf("SIA padding = %d", r.Classes[0].MinSizeOverheadBytes)
 	}
 	if r.ManifestCreatedAt.IsZero() {

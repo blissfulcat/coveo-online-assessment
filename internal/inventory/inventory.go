@@ -394,9 +394,9 @@ func selectConfig(configs []types.InventoryConfiguration, opts Options) (*types.
 			reasons = append(reasons, fmt.Sprintf("config %q covers %s versions only (need All for --versions all)", id, cfg.IncludedObjectVersions))
 			continue
 		}
-		hasSize := hasOptionalField(cfg.OptionalFields, types.InventoryOptionalFieldSize)
-		hasMod := hasOptionalField(cfg.OptionalFields, types.InventoryOptionalFieldLastModifiedDate)
-		hasClass := hasOptionalField(cfg.OptionalFields, types.InventoryOptionalFieldStorageClass)
+		hasSize := slices.Contains(cfg.OptionalFields, types.InventoryOptionalFieldSize)
+		hasMod := slices.Contains(cfg.OptionalFields, types.InventoryOptionalFieldLastModifiedDate)
+		hasClass := slices.Contains(cfg.OptionalFields, types.InventoryOptionalFieldStorageClass)
 		if len(opts.Classes) > 0 && !hasClass {
 			reasons = append(reasons, fmt.Sprintf("config %q omits StorageClass, required by --storage-class", id))
 			continue
@@ -432,10 +432,6 @@ func selectConfig(configs []types.InventoryConfiguration, opts Options) (*types.
 	})
 	chosen := candidates[0].cfg
 	return &chosen, nil
-}
-
-func hasOptionalField(fields []types.InventoryOptionalField, want types.InventoryOptionalField) bool {
-	return slices.Contains(fields, want)
 }
 
 func bucketFromARN(arn string) string {

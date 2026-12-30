@@ -315,7 +315,7 @@ func (e Estimator) priceRegion(inputs []BucketInput, idx []int, rr RegionRates, 
 	poolKey := func(dim Dimension) Dimension {
 		if dim == DimIntFA {
 			if std, ok := rr.Rates[DimStandard]; ok {
-				if fa, ok := rr.Rates[DimIntFA]; ok && sameTiers(std, fa) {
+				if fa, ok := rr.Rates[DimIntFA]; ok && slices.Equal(std, fa) {
 					return DimStandard
 				}
 			}
@@ -385,18 +385,6 @@ func (e Estimator) priceRegion(inputs []BucketInput, idx []int, rr RegionRates, 
 		}
 	}
 	return hasOverhead
-}
-
-func sameTiers(a, b []Tier) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func evalTiers(gb float64, tiers []Tier) float64 {
