@@ -347,8 +347,6 @@ func TestReadCompatibilityMissingFieldsAndPartialErrors(t *testing.T) {
 	f := newFakeInvS3()
 	f.headRegions["dest"] = "us-east-1"
 
-	// 1. No config at all.
-	// 2. Partial prefix + Current-only + missing optional fields.
 	f.configs["scoped"] = []types.InventoryConfiguration{
 		invCfg("logs", "dest", "", types.InventoryFormatCsv, types.InventoryIncludedObjectVersionsCurrent, "logs/"),
 	}
@@ -357,10 +355,8 @@ func TestReadCompatibilityMissingFieldsAndPartialErrors(t *testing.T) {
 	))
 	f.put("dest", "scoped/logs/data/part1.csv", []byte("scoped,logs/2026/a.log\n"))
 
-	// 3. Config list AccessDenied.
 	f.configErr["denied"] = errors.New("AccessDenied")
 
-	// 4. Empty completed manifest (valid 0 objects).
 	f.configs["empty"] = []types.InventoryConfiguration{
 		invCfg("cfg", "dest", "", types.InventoryFormatCsv, types.InventoryIncludedObjectVersionsCurrent, "",
 			types.InventoryOptionalFieldSize, types.InventoryOptionalFieldLastModifiedDate, types.InventoryOptionalFieldStorageClass),
@@ -369,12 +365,10 @@ func TestReadCompatibilityMissingFieldsAndPartialErrors(t *testing.T) {
 		t, "empty", "CSV", "Bucket,Key,Size,LastModifiedDate,StorageClass", "1798416000000",
 	))
 
-	// 5. Missing manifest (never treat as empty!).
 	f.configs["noman"] = []types.InventoryConfiguration{
 		invCfg("cfg", "dest", "", types.InventoryFormatCsv, types.InventoryIncludedObjectVersionsCurrent, ""),
 	}
 
-	// 6. Multi-file manifest with one unreadable file -> Partial.
 	f.configs["part"] = []types.InventoryConfiguration{
 		invCfg("cfg", "dest", "", types.InventoryFormatCsv, types.InventoryIncludedObjectVersionsCurrent, "",
 			types.InventoryOptionalFieldSize, types.InventoryOptionalFieldLastModifiedDate, types.InventoryOptionalFieldStorageClass),
@@ -387,22 +381,18 @@ func TestReadCompatibilityMissingFieldsAndPartialErrors(t *testing.T) {
 	f.getErr["dest/part/cfg/data/bad.csv"] = errors.New("AccessDenied")
 
 	rdr := Reader{ClientFor: func(string) S3API { return f }, DefaultRegion: "us-east-1", Concurrency: 4}
-	// Whole-bucket request rejects prefix-scoped config.
 	rWhole := rdr.Read(context.Background(), []discovery.Bucket{{Name: "scoped", Region: "us-east-1"}}, Options{})[0]
 	if rWhole.HasData || !strings.Contains(strings.Join(rWhole.Problems, " "), "prefix") {
 		t.Errorf("scoped whole-bucket = %+v", rWhole)
 	}
-	// Matching prefix request accepts config and marks missing optional fields explicitly.
 	rMatch := rdr.Read(context.Background(), []discovery.Bucket{{Name: "scoped", Region: "us-east-1"}}, Options{Prefix: "logs/2026/"})[0]
 	if !rMatch.HasData || rMatch.ObjectCount != 1 || rMatch.HasSize || rMatch.HasLastModified || rMatch.HasStorageClass {
 		t.Errorf("scoped matching-prefix = %+v", rMatch)
 	}
-	// --versions all rejected on Current-only config.
 	rVer := rdr.Read(context.Background(), []discovery.Bucket{{Name: "scoped", Region: "us-east-1"}}, Options{Prefix: "logs/", Versions: config.VersionsAll})[0]
 	if rVer.HasData || !strings.Contains(strings.Join(rVer.Problems, " "), "Current") {
 		t.Errorf("scoped all-versions = %+v", rVer)
 	}
-	// --storage-class rejected when StorageClass omitted.
 	rCls := rdr.Read(context.Background(), []discovery.Bucket{{Name: "scoped", Region: "us-east-1"}}, Options{Prefix: "logs/", Classes: []storageclass.Class{storageclass.Standard}})[0]
 	if rCls.HasData || !strings.Contains(strings.Join(rCls.Problems, " "), "StorageClass") {
 		t.Errorf("scoped class filter = %+v", rCls)

@@ -272,10 +272,7 @@ func (e Estimator) fetchRegions(ctx context.Context, regions []string, needsGDA 
 		return rates, errs
 	}
 
-	limit := e.Concurrency
-	if limit < 1 {
-		limit = 1
-	}
+	limit := max(1, e.Concurrency)
 	sem := make(chan struct{}, limit)
 	var (
 		mu sync.Mutex

@@ -115,7 +115,6 @@ func TestPriceListClientParsesPrefixesNoiseAndFallbacks(t *testing.T) {
 
 	c := &PriceListClient{BaseURL: srv.URL, HTTPClient: srv.Client()}
 
-	// Without needDeepArchive, Glacier Deep Archive offer must not be fetched.
 	us, err := c.Rates(context.Background(), "us-east-1", false)
 	if err != nil {
 		t.Fatalf("us-east-1 rates: %v", err)
@@ -126,12 +125,10 @@ func TestPriceListClientParsesPrefixesNoiseAndFallbacks(t *testing.T) {
 	if len(us.Rates[DimStandard]) != 3 || us.Rates[DimStandard][0].BeginGB != 0 || !math.IsInf(us.Rates[DimStandard][2].EndGB, 1) {
 		t.Errorf("Standard tiers not sorted/parsed: %+v", us.Rates[DimStandard])
 	}
-	// Missing explicit GIR SmObjects SKU should fall back to GIR base rate.
 	if got := us.Rates[DimGlacierIRSmall]; len(got) != 1 || got[0].PricePerGBMo != 0.004 {
 		t.Errorf("DimGlacierIRSmall fallback = %+v", got)
 	}
 
-	// With needDeepArchive=true, Deep Archive offer is fetched and merged.
 	usGDA, err := c.Rates(context.Background(), "us-east-1", true)
 	if err != nil {
 		t.Fatalf("us-east-1 rates with GDA: %v", err)
@@ -143,7 +140,6 @@ func TestPriceListClientParsesPrefixesNoiseAndFallbacks(t *testing.T) {
 		t.Errorf("PublishedAt = %q, want latest offer date", usGDA.PublishedAt)
 	}
 
-	// Regional prefix (CAN1-) is stripped.
 	ca, err := c.Rates(context.Background(), "ca-central-1", false)
 	if err != nil {
 		t.Fatalf("ca-central-1 rates: %v", err)

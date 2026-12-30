@@ -67,10 +67,7 @@ type Scanner struct {
 // Scan lists objects in each bucket and returns one Result per bucket in input order.
 func (s Scanner) Scan(ctx context.Context, buckets []discovery.Bucket, opts Options) []Result {
 	results := make([]Result, len(buckets))
-	limit := s.Concurrency
-	if limit < 1 {
-		limit = 1
-	}
+	limit := max(1, s.Concurrency)
 	sem := make(chan struct{}, limit)
 	now := s.now()
 

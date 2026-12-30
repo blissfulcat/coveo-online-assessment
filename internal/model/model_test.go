@@ -85,44 +85,48 @@ func TestSumLastModifiedKnownEmpty(t *testing.T) {
 		EstMonthlyCost: Some(0.0),
 	}
 
-	// Non-empty + known-empty -> exact max LastModified.
-	got := Sum([]BucketReport{empty, nonEmpty})
-	if !got.LastModified.Available || got.LastModified.Partial || !got.LastModified.Value.Equal(t1) {
-		t.Errorf("non-empty + known-empty LastModified = %+v, want exact %v", got.LastModified, t1)
-	}
+	t.Run("non-empty plus known-empty is exact", func(t *testing.T) {
+		got := Sum([]BucketReport{empty, nonEmpty})
+		if !got.LastModified.Available || got.LastModified.Partial || !got.LastModified.Value.Equal(t1) {
+			t.Errorf("non-empty + known-empty LastModified = %+v, want exact %v", got.LastModified, t1)
+		}
+	})
 
-	// All known-empty -> unavailable with reason.
-	allEmpty := Sum([]BucketReport{empty})
-	if allEmpty.LastModified.Available || allEmpty.LastModified.Reason != "no matching objects" {
-		t.Errorf("all known-empty LastModified = %+v", allEmpty.LastModified)
-	}
+	t.Run("all known-empty is unavailable", func(t *testing.T) {
+		allEmpty := Sum([]BucketReport{empty})
+		if allEmpty.LastModified.Available || allEmpty.LastModified.Reason != "no matching objects" {
+			t.Errorf("all known-empty LastModified = %+v", allEmpty.LastModified)
+		}
+	})
 
-	// Non-empty + known-empty + failed/unavailable -> partial covering 2 of 3.
-	failed := BucketReport{
-		Name: "failed", Region: "ca-central-1", Status: StatusFailed,
-		ObjectCount:    Unavailable[int64]("denied"),
-		SizeBytes:      Unavailable[int64]("denied"),
-		LastModified:   Unavailable[time.Time]("denied"),
-		EstMonthlyCost: Unavailable[float64]("denied"),
-	}
-	withFailed := Sum([]BucketReport{nonEmpty, empty, failed})
-	wantReason := "covers 2 of 3 buckets; the rest are unavailable"
-	if !withFailed.LastModified.Available || !withFailed.LastModified.Partial || !withFailed.LastModified.Value.Equal(t1) || withFailed.LastModified.Reason != wantReason {
-		t.Errorf("with failed LastModified = %+v, want partial %v (%q)", withFailed.LastModified, t1, wantReason)
-	}
+	t.Run("non-empty plus known-empty plus failed is partial", func(t *testing.T) {
+		failed := BucketReport{
+			Name: "failed", Region: "ca-central-1", Status: StatusFailed,
+			ObjectCount:    Unavailable[int64]("denied"),
+			SizeBytes:      Unavailable[int64]("denied"),
+			LastModified:   Unavailable[time.Time]("denied"),
+			EstMonthlyCost: Unavailable[float64]("denied"),
+		}
+		withFailed := Sum([]BucketReport{nonEmpty, empty, failed})
+		wantReason := "covers 2 of 3 buckets; the rest are unavailable"
+		if !withFailed.LastModified.Available || !withFailed.LastModified.Partial || !withFailed.LastModified.Value.Equal(t1) || withFailed.LastModified.Reason != wantReason {
+			t.Errorf("with failed LastModified = %+v, want partial %v (%q)", withFailed.LastModified, t1, wantReason)
+		}
+	})
 
-	// Non-empty + partial-zero -> partial.
-	partialZero := BucketReport{
-		Name: "partial-zero", Region: "ca-central-1", Status: StatusPartial,
-		ObjectCount:    Optional[int64]{Value: 0, Available: true, Partial: true, Reason: "truncated"},
-		SizeBytes:      Some(int64(0)),
-		LastModified:   Unavailable[time.Time]("no matching objects"),
-		EstMonthlyCost: Some(0.0),
-	}
-	withPartial := Sum([]BucketReport{nonEmpty, partialZero})
-	if !withPartial.LastModified.Available || !withPartial.LastModified.Partial {
-		t.Errorf("with partial-zero LastModified = %+v, want partial", withPartial.LastModified)
-	}
+	t.Run("non-empty plus partial-zero is partial", func(t *testing.T) {
+		partialZero := BucketReport{
+			Name: "partial-zero", Region: "ca-central-1", Status: StatusPartial,
+			ObjectCount:    Optional[int64]{Value: 0, Available: true, Partial: true, Reason: "truncated"},
+			SizeBytes:      Some(int64(0)),
+			LastModified:   Unavailable[time.Time]("no matching objects"),
+			EstMonthlyCost: Some(0.0),
+		}
+		withPartial := Sum([]BucketReport{nonEmpty, partialZero})
+		if !withPartial.LastModified.Available || !withPartial.LastModified.Partial {
+			t.Errorf("with partial-zero LastModified = %+v, want partial", withPartial.LastModified)
+		}
+	})
 }
 
 func TestRegionsGroupingAndOrder(t *testing.T) {

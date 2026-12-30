@@ -126,10 +126,7 @@ func (c Collector) Collect(ctx context.Context, buckets []discovery.Bucket) ([]U
 		issues []model.Issue
 		wg     sync.WaitGroup
 	)
-	limit := c.Concurrency
-	if limit < 1 {
-		limit = 1
-	}
+	limit := max(1, c.Concurrency)
 	sem := make(chan struct{}, limit)
 	for _, region := range regions {
 		wg.Add(1)

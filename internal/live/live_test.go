@@ -315,48 +315,53 @@ func TestScanDirectoryBucketRules(t *testing.T) {
 }
 
 func TestScanFailuresEmptyAndCancellation(t *testing.T) {
-	// Page 1 error -> HasData=false.
-	f1 := newFakeS3(10)
-	f1.errOnPrefix = map[string]error{"": errors.New("AccessDenied")}
-	r1 := (Scanner{ClientFor: func(string) S3API { return f1 }, Concurrency: 1}).
-		Scan(context.Background(), []discovery.Bucket{gp("b", "us-east-1")}, Options{})[0]
-	if r1.HasData || len(r1.Problems) == 0 {
-		t.Errorf("page 1 error = %+v", r1)
-	}
+	t.Run("page 1 error leaves HasData false", func(t *testing.T) {
+		f1 := newFakeS3(10)
+		f1.errOnPrefix = map[string]error{"": errors.New("AccessDenied")}
+		r1 := (Scanner{ClientFor: func(string) S3API { return f1 }, Concurrency: 1}).
+			Scan(context.Background(), []discovery.Bucket{gp("b", "us-east-1")}, Options{})[0]
+		if r1.HasData || len(r1.Problems) == 0 {
+			t.Errorf("page 1 error = %+v", r1)
+		}
+	})
 
-	// Page 2 error -> HasData=true, Partial=true.
-	t1 := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
-	f2 := newFakeS3(1, objEntry{key: "a", size: 5, mod: t1}, objEntry{key: "b", size: 6, mod: t1})
-	f2.errAfterPages = map[string]int{"": 1}
-	r2 := (Scanner{ClientFor: func(string) S3API { return f2 }, Concurrency: 1}).
-		Scan(context.Background(), []discovery.Bucket{gp("b", "us-east-1")}, Options{})[0]
-	if !r2.HasData || !r2.Partial || r2.ObjectCount != 1 {
-		t.Errorf("page 2 error = %+v", r2)
-	}
+	t.Run("page 2 error marks scan partial", func(t *testing.T) {
+		t1 := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+		f2 := newFakeS3(1, objEntry{key: "a", size: 5, mod: t1}, objEntry{key: "b", size: 6, mod: t1})
+		f2.errAfterPages = map[string]int{"": 1}
+		r2 := (Scanner{ClientFor: func(string) S3API { return f2 }, Concurrency: 1}).
+			Scan(context.Background(), []discovery.Bucket{gp("b", "us-east-1")}, Options{})[0]
+		if !r2.HasData || !r2.Partial || r2.ObjectCount != 1 {
+			t.Errorf("page 2 error = %+v", r2)
+		}
+	})
 
-	// Empty bucket -> HasData=true, zero count/size/LastModified.
 	f3 := newFakeS3(10)
-	r3 := (Scanner{ClientFor: func(string) S3API { return f3 }, Concurrency: 2}).
-		Scan(context.Background(), []discovery.Bucket{gp("empty", "us-east-1")}, Options{})[0]
-	if !r3.HasData || r3.Partial || r3.ObjectCount != 0 || r3.SizeBytes != 0 || !r3.LastModified.IsZero() {
-		t.Errorf("empty bucket = %+v", r3)
-	}
+	t.Run("empty bucket", func(t *testing.T) {
+		r3 := (Scanner{ClientFor: func(string) S3API { return f3 }, Concurrency: 2}).
+			Scan(context.Background(), []discovery.Bucket{gp("empty", "us-east-1")}, Options{})[0]
+		if !r3.HasData || r3.Partial || r3.ObjectCount != 0 || r3.SizeBytes != 0 || !r3.LastModified.IsZero() {
+			t.Errorf("empty bucket = %+v", r3)
+		}
+	})
 
-	// Unknown region -> HasData=false.
-	r4 := (Scanner{ClientFor: func(string) S3API { return f3 }, Concurrency: 1}).
-		Scan(context.Background(), []discovery.Bucket{gp("no-reg", "")}, Options{})[0]
-	if r4.HasData || len(r4.Problems) == 0 {
-		t.Errorf("unknown region = %+v", r4)
-	}
+	t.Run("unknown region", func(t *testing.T) {
+		r4 := (Scanner{ClientFor: func(string) S3API { return f3 }, Concurrency: 1}).
+			Scan(context.Background(), []discovery.Bucket{gp("no-reg", "")}, Options{})[0]
+		if r4.HasData || len(r4.Problems) == 0 {
+			t.Errorf("unknown region = %+v", r4)
+		}
+	})
 
-	// Cancelled context stops promptly.
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	r5 := (Scanner{ClientFor: func(string) S3API { return f3 }, Concurrency: 2}).
-		Scan(ctx, []discovery.Bucket{gp("b", "us-east-1")}, Options{})[0]
-	if r5.HasData || len(r5.Problems) == 0 {
-		t.Errorf("cancelled scan = %+v", r5)
-	}
+	t.Run("cancelled context", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		r5 := (Scanner{ClientFor: func(string) S3API { return f3 }, Concurrency: 2}).
+			Scan(ctx, []discovery.Bucket{gp("b", "us-east-1")}, Options{})[0]
+		if r5.HasData || len(r5.Problems) == 0 {
+			t.Errorf("cancelled scan = %+v", r5)
+		}
+	})
 }
 
 type benchS3 struct {
