@@ -69,7 +69,7 @@ jobs:
       - run: go vet ./...
       - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
-          version: v2.16
+          version: v2.16.0
 
   test-linux:
     runs-on: ubuntu-latest
@@ -83,6 +83,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/gocache
           key: gocache-${{ runner.os }}-go-${{ steps.setup-go.outputs.go-version }}-race-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            gocache-${{ runner.os }}-go-${{ steps.setup-go.outputs.go-version }}-race-
       - env:
           GOCACHE: ${{ runner.temp }}/gocache
         run: go test -race "-coverprofile=coverage.out" ./...
@@ -114,12 +116,11 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - run: go install golang.org/x/vuln/cmd/govulncheck@039e9e7ff8de846d324f0c5d818718b35cb10194 # v1.11.0
       - run: govulncheck ./...
 
   cross-build:
     needs: [lint, test-linux]
-    if: needs.lint.outputs.run_goreleaser != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -136,6 +137,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/gocache
           key: gocache-${{ runner.os }}-go-${{ steps.setup-go.outputs.go-version }}-build-${{ matrix.goos }}-${{ matrix.goarch }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            gocache-${{ runner.os }}-go-${{ steps.setup-go.outputs.go-version }}-build-${{ matrix.goos }}-${{ matrix.goarch }}-
       - env:
           CGO_ENABLED: "0"
           GOOS: ${{ matrix.goos }}
@@ -143,9 +146,9 @@ jobs:
           GOCACHE: ${{ runner.temp }}/gocache
         run: go build -trimpath -o /dev/null ./cmd/s3stat
 
-  # Stage 3: Full GoReleaser snapshot (only on pushes to main or release/config/dep PRs).
+  # Stage 3: GoReleaser config check and single-target build (only on pushes to main or release/config/dep PRs).
   goreleaser-check:
-    needs: [lint, test-linux, test-cross-os, vulncheck]
+    needs: [lint, test-linux, test-cross-os, vulncheck, cross-build]
     if: needs.lint.outputs.run_goreleaser == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -159,10 +162,15 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/gocache
-          key: gocache-${{ runner.os }}-go-${{ steps.setup-go.outputs.go-version }}-goreleaser-${{ hashFiles('go.sum') }}
+          key: gocache-${{ runner.os }}-go-${{ steps.setup-go.outputs.go-version }}-build-linux-amd64-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            gocache-${{ runner.os }}-go-${{ steps.setup-go.outputs.go-version }}-build-linux-amd64-
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.7
+          install-only: true
       - env:
           GOCACHE: ${{ runner.temp }}/gocache
-        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
-        with:
-          version: "~> v2"
-          args: release --snapshot --clean --skip=publish
+        run: |
+          goreleaser check
+          goreleaser build --snapshot --clean --single-target
