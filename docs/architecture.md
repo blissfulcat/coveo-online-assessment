@@ -19,7 +19,25 @@ The trade-off is explicit and documented in both CLI output and JSON: CloudWatch
 | Per-class object counts | Unavailable (`n/a`) | When optional field is present | Exact |
 | `--prefix` / `--versions all` | Rejected (per-bucket billing metric) | Supported when config covers scope | Supported (GP buckets; directory buckets reject `--versions all`) |
 | Directory buckets | Unsupported (`n/a`, use `live`) | Supported if configured | Supported (parent `/` prefix + client filter) |
-| AWS API cost | CloudWatch `ListMetrics` + batched `GetMetricData` | `GetInventoryConfiguration` + `ListObjectsV2` + `GetObject` | `ListObjectsV2` / `ListObjectVersions` (billed per 1,000 objects) |
+| AWS API cost | CloudWatch `ListMetrics` + batched `GetMetricData` | `ListBucketInventoryConfigurations` + `ListObjectsV2` + `GetObject` | `ListObjectsV2` / `ListObjectVersions` (billed per 1,000 objects) |
+
+## Package layout
+
+| Path | Responsibility |
+|---|---|
+| `cmd/s3stat` | Thin CLI entrypoint: parses flags, handles `Ctrl+C`, renders output, and maps outcomes to exit codes `0`/`1`/`2` |
+| `internal/app` | Orchestrates discovery, the selected source (`metrics`, `inventory`, `live`), and cost estimation via narrow interfaces |
+| `internal/awsclient` | Loads the standard AWS credential chain with adaptive retries and creates region-bound S3/CloudWatch clients |
+| `internal/config` | Parses and validates CLI flags, `s3://bucket/prefix` targets, storage classes, units, and cross-flag rules |
+| `internal/cost` | Fetches/caches AWS public Price List JSON and allocates regional tiered storage costs per bucket |
+| `internal/discovery` | Lists general-purpose and directory buckets across regions, resolving missing regions via `HeadBucket` |
+| `internal/inventory` | Scores existing S3 Inventory configs, locates manifests, and streams CSV/GZIP, Parquet, and ORC files |
+| `internal/live` | Concurrently streams `ListObjectsV2` / `ListObjectVersions` with safe top-level prefix sharding |
+| `internal/metrics` | Discovers S3 CloudWatch streams and batches `GetMetricData` queries per region |
+| `internal/model` | Defines `Optional[T]` (no silent zeroes), `Report`, `BucketReport`, sorting, region grouping, and totals |
+| `internal/render` | Formats aligned tables (with footnotes) and schema-versioned JSON output |
+| `internal/storageclass` | Canonical S3 storage classes, CLI aliases, and 128 KiB minimum billable size overhead rules |
+| `internal/units` | Parses and formats `auto`, `bytes`, decimal (SI), and binary (IEC) byte sizes |
 
 ## Concurrency & streaming memory design
 
