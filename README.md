@@ -37,6 +37,12 @@ Download the archive for your OS and architecture (`linux`/`darwin`/`windows`, `
 Requires Go 1.27+:
 
 ```bash
+go install github.com/blissfulcat/coveo-online-assessment/cmd/s3stat@latest
+```
+
+Or clone and build locally (`bin/s3stat.exe` on Windows):
+
+```bash
 git clone https://github.com/blissfulcat/coveo-online-assessment.git
 cd coveo-online-assessment
 go build -trimpath -o bin/s3stat ./cmd/s3stat
@@ -102,7 +108,7 @@ See [docs/architecture.md](docs/architecture.md) for the full design rationale a
 
 `s3stat` uses the standard AWS SDK for Go v2 credential chain (`AWS_PROFILE`/`--profile`, `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, SSO, IAM roles). It is strictly read-only.
 
-A ready-to-use least-privilege policy covering all three modes is provided in [docs/iam-policy.json](docs/iam-policy.json) (replace the placeholder inventory destination bucket ARN if using `--source inventory`).
+A ready-to-use least-privilege policy covering all three modes is provided in [docs/iam-policy.json](docs/iam-policy.json) (replace the placeholder inventory destination bucket ARN if using `--source inventory`, and remove the optional `DirectoryBucketLiveRead` / `s3express:CreateSession` statement if you do not scan S3 Express One Zone directory buckets with `--source live`).
 
 Note on bucket creation dates: AWS documents that a bucket's `CreationDate` can change when bucket configuration changes (such as editing its bucket policy).
 
@@ -120,13 +126,13 @@ Diagnostics and warnings always go to `stderr`, keeping `stdout` strictly valid 
 
 ```bash
 # Unit & fixture tests (no AWS credentials or network required)
-go test -race ./...
+go test -race ./... # (omit -race on Windows without CGO)
 
 # Synthetic large-dataset benchmarks
 make bench
 
 # Opt-in read-only integration tests against a real AWS test account
-S3STAT_INTEGRATION_TEST=1 S3STAT_TEST_BUCKET='howard-coveo-*' go test -v -tags=integration ./internal/app
+S3STAT_INTEGRATION_TEST=1 S3STAT_TEST_BUCKET='my-test-bucket-*' go test -v -tags=integration ./internal/app
 # Optional env vars: S3STAT_TEST_PROFILE, S3STAT_TEST_REGION, S3STAT_TEST_INVENTORY=1
 ```
 
@@ -150,6 +156,13 @@ These measure local CPU/memory throughput only and are **not** an end-to-end AWS
 - **Directory buckets missing or unsupported:** By default, directory buckets are searched in the default region and regions holding general-purpose buckets; pass `--region` to search others. Use `--source live` (not `metrics`) to inspect objects inside them.
 - **`no compatible S3 Inventory configuration found`:** `--source inventory` only reads existing enabled configs covering the requested prefix, version scope, and `--storage-class` requirement. Check the reason in the output or use `--source live`.
 - **Price list unavailable / offline environment:** Sizes and counts are still reported; cost is marked `n/a` with the HTTP/network error reason and exit code `1`.
+
+## Project layout
+
+- `cmd/s3stat/`: thin CLI entrypoint (flag parsing, signal handling, rendering, exit codes)
+- `internal/`: private application packages (`app`, `awsclient`, `config`, `cost`, `discovery`, `inventory`, `live`, `metrics`, `model`, `render`, `storageclass`, `units`) and side-by-side unit tests
+- `docs/`: [architecture.md](docs/architecture.md) and [iam-policy.json](docs/iam-policy.json)
+- `.github/`: `workflows/` (CI, PR title check, Release), `goreleaser.yaml`, `release-please-config.json`, `release-please-manifest.json`, and `dependabot.yml`
 
 ## License
 

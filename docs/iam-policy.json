@@ -6,7 +6,6 @@
       "Effect": "Allow",
       "Action": [
         "s3:ListAllMyBuckets",
-        "s3:GetBucketLocation",
         "s3express:ListAllMyDirectoryBuckets"
       ],
       "Resource": "*"
@@ -36,6 +35,14 @@
         "s3:ListBucketVersions"
       ],
       "Resource": "arn:aws:s3:::*"
+    },
+    {
+      "Sid": "DirectoryBucketLiveRead",
+      "Effect": "Allow",
+      "Action": [
+        "s3express:CreateSession"
+      ],
+      "Resource": "arn:aws:s3express:*:*:bucket/*"
     },
     {
       "Sid": "InventoryConfigAndManifestRead",
