@@ -63,6 +63,9 @@ s3stat --group-by-region --unit GiB
 # Filter by bucket glob and storage class, output stable JSON
 s3stat --bucket 'logs-*' --storage-class ia,rr --format json
 
+# Export RFC 4180 CSV (includes raw bytes and formatted size column)
+s3stat --group-by-region --unit GiB --csv > s3-report.csv
+
 # Exact per-object scan with prefix filter and newest object timestamps
 s3stat --source live --bucket 's3://mybucket/logs/2026*'
 
@@ -79,17 +82,17 @@ Running `s3stat --group-by-region --unit GiB` produces regional groups, storage-
 
 ```text
 Region: eu-west-1
-BUCKET                       CREATED     OBJECTS  SIZE      LAST MODIFIED  AS OF              EST. COST/MONTH  STATUS
-alpha-data                   2022-03-01  0        0.00 GiB  n/a [1]        2026-12-23 00:00Z  $0.00            ok
-Total (eu-west-1): 1 bucket              0        0.00 GiB  n/a [1]                           $0.00
+BUCKET                       CREATED     OBJECTS      SIZE  MODIFIED  AS OF              COST/MO  STATUS
+alpha-data                   2022-03-01        0  0.00 GiB  n/a [1]   2026-12-23 00:00Z    $0.00  ok
+Total (eu-west-1): 1 bucket                    0  0.00 GiB  n/a [1]                        $0.00
 
 Region: us-west-2
-BUCKET                        CREATED     OBJECTS         SIZE           LAST MODIFIED  AS OF              EST. COST/MONTH  STATUS
-locked-bucket                 2022-03-01  n/a [2]         n/a [2]        n/a [1]        n/a [3]            n/a [4]          failed [5]
-zeta-logs                     2022-03-01  1,234,567       6.80 GiB       n/a [1]        2026-12-23 00:00Z  $0.17            ok
-  STANDARD                                n/a [6]         4.66 GiB
-  STANDARD_IA                             n/a [6]         2.14 GiB
-Total (us-west-2): 2 buckets              1,234,567+ [7]  6.80 GiB+ [7]  n/a [1]                           $0.17+ [7]
+BUCKET                        CREATED            OBJECTS           SIZE  MODIFIED  AS OF                 COST/MO  STATUS
+locked-bucket                 2022-03-01         n/a [2]        n/a [2]  n/a [1]   n/a [3]               n/a [4]  failed [5]
+zeta-logs                     2022-03-01       1,234,567       6.80 GiB  n/a [1]   2026-12-23 00:00Z       $0.17  ok
+  STANDARD                                       n/a [6]       4.66 GiB
+  STANDARD_IA                                    n/a [6]       2.14 GiB
+Total (us-west-2): 2 buckets              1,234,567+ [7]  6.80 GiB+ [7]  n/a [1]                      $0.17+ [7]
 
 All regions: 3 buckets, 1,234,567+ [8] objects, 6.80 GiB+ [8], $0.17+ [8]/month
 
@@ -116,7 +119,8 @@ Issue (region:ap-south-1): AccessDenied listing buckets; coverage is incomplete
 | `--prefix` | *(none)* | Literal key prefix (`inventory` and `live` sources only) |
 | `--storage-class` | *(all)* | Filter by storage class (`std`, `ia`, `onezone`, `rr`, `it`, `glacier_ir`, `glacier`, `deep_archive`, `express`); repeatable or comma-separated |
 | `--group-by-region` | `false` | Group buckets by AWS region with per-region totals |
-| `--format` | `table` | Output format: `table` or `json` (JSON always uses raw bytes) |
+| `--format` | `table` | Output format: `table`, `json`, or `csv` |
+| `--csv` | `false` | Shorthand for `--format csv` |
 | `--profile` | *(default chain)* | AWS shared-config profile name |
 | `--region` | *(all discovered)* | Restrict to these AWS regions; repeatable or comma-separated |
 | `--concurrency` | `16` | Maximum concurrent AWS requests (1–256) |
@@ -133,6 +137,7 @@ Issue (region:ap-south-1): AccessDenied listing buckets; coverage is incomplete
 - **Binary (IEC, powers of 1024):** `KiB`, `MiB`, `GiB`, `TiB`.
 - **`bytes`:** exact integer byte counts.
 - **`--format json`:** always outputs raw integer bytes regardless of `--unit`.
+- **`--format csv` / `--csv`:** emits both `size_bytes` (raw integer) and `size` (formatted with `--unit`). Bucket summary rows use `storage_class=ALL`; per-class rows leave bucket-only fields (`created_at`, `last_modified`, `as_of`, `est_monthly_cost`, `currency`, `issues`) empty so sums do not double-count, and unavailable values are empty strings (never `0`).
 
 ### Exit codes & output contract
 
@@ -142,7 +147,7 @@ Issue (region:ap-south-1): AccessDenied listing buckets; coverage is incomplete
 | `1` | Failure, or incomplete/partial coverage (available results are still printed) |
 | `2` | Invalid CLI usage |
 
-Diagnostics and warnings always go to `stderr`, keeping `stdout` strictly valid JSON when `--format json` is used.
+Diagnostics and warnings always go to `stderr`, keeping `stdout` strictly valid JSON under `--format json` and valid RFC 4180 CSV under `--format csv` / `--csv`.
 
 ## Data sources
 

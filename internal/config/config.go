@@ -31,6 +31,7 @@ type Format string
 const (
 	FormatTable Format = "table"
 	FormatJSON  Format = "json"
+	FormatCSV   Format = "csv"
 )
 
 // VersionScope selects which object versions are counted.
@@ -107,7 +108,7 @@ func Parse(args []string, out io.Writer) (Options, error) {
 	var (
 		source, unit, bucket, prefix, format, profile, versions string
 		classes, regions                                        listFlag
-		groupByRegion, verbose, showVersion                     bool
+		groupByRegion, csvOut, verbose, showVersion             bool
 		concurrency                                             int
 	)
 
@@ -119,7 +120,8 @@ func Parse(args []string, out io.Writer) (Options, error) {
 	fs.StringVar(&prefix, "prefix", "", "only count keys starting with this literal prefix (inventory and live sources)")
 	fs.Var(&classes, "storage-class", "only count this storage class (std, ia, rr, glacier, ...); repeat or comma-separate")
 	fs.BoolVar(&groupByRegion, "group-by-region", false, "group buckets by AWS region with per-region totals")
-	fs.StringVar(&format, "format", string(FormatTable), "output format: table or json")
+	fs.StringVar(&format, "format", string(FormatTable), "output format: table, json, or csv")
+	fs.BoolVar(&csvOut, "csv", false, "shorthand for --format csv")
 	fs.StringVar(&profile, "profile", "", "AWS shared-config profile to use")
 	fs.Var(&regions, "region", "restrict to these regions; repeat or comma-separate (default: all enabled regions)")
 	fs.IntVar(&concurrency, "concurrency", DefaultConcurrency, fmt.Sprintf("maximum concurrent AWS requests (1-%d)", MaxConcurrency))
@@ -158,6 +160,20 @@ func Parse(args []string, out io.Writer) (Options, error) {
 	add := func(err error) {
 		if err != nil {
 			problems = append(problems, err.Error())
+		}
+	}
+
+	var formatSet bool
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "format" {
+			formatSet = true
+		}
+	})
+	if csvOut {
+		if formatSet && opts.Format != FormatCSV {
+			add(fmt.Errorf("--csv cannot be combined with --format %s", opts.Format))
+		} else {
+			opts.Format = FormatCSV
 		}
 	}
 
@@ -210,9 +226,9 @@ func (o Options) validateFields() []string {
 		p = append(p, fmt.Sprintf("--source %q is not supported (use metrics, inventory or live)", o.Source))
 	}
 	switch o.Format {
-	case FormatTable, FormatJSON:
+	case FormatTable, FormatJSON, FormatCSV:
 	default:
-		p = append(p, fmt.Sprintf("--format %q is not supported (use table or json)", o.Format))
+		p = append(p, fmt.Sprintf("--format %q is not supported (use table, json or csv)", o.Format))
 	}
 	switch o.Versions {
 	case VersionsCurrent, VersionsAll:

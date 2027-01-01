@@ -69,6 +69,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch opts.Format {
 	case config.FormatJSON:
 		err = render.JSON(stdout, report)
+	case config.FormatCSV:
+		err = render.CSV(stdout, report, render.CSVOptions{Unit: opts.Unit, GroupByRegion: opts.GroupByRegion})
 	default:
 		err = render.Table(stdout, report, render.TableOptions{Unit: opts.Unit, GroupByRegion: opts.GroupByRegion, HideNotes: !opts.Verbose})
 	}
@@ -86,7 +88,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 // diagnostics explains an incomplete result on stderr, keeping stdout clean.
 func diagnostics(w io.Writer, r model.Report, format config.Format) {
-	if format == config.FormatJSON {
+	if format == config.FormatJSON || format == config.FormatCSV {
 		for _, is := range r.Issues {
 			_, _ = fmt.Fprintf(w, "s3stat: warning: %s: %s\n", is.Scope, is.Message)
 		}
@@ -95,7 +97,11 @@ func diagnostics(w io.Writer, r model.Report, format config.Format) {
 				_, _ = fmt.Fprintf(w, "s3stat: warning: bucket %s: %s\n", b.Name, is)
 			}
 		}
-		_, _ = fmt.Fprintln(w, "s3stat: result is incomplete (see \"complete\" and each bucket's \"status\" in the JSON output)")
+		if format == config.FormatJSON {
+			_, _ = fmt.Fprintln(w, "s3stat: result is incomplete (see \"complete\" and each bucket's \"status\" in the JSON output)")
+		} else {
+			_, _ = fmt.Fprintln(w, "s3stat: result is incomplete (see the \"status\" column in the CSV output)")
+		}
 		return
 	}
 	_, _ = fmt.Fprintln(w, "s3stat: result is incomplete (see the STATUS column and the notes below the table)")

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -111,6 +112,7 @@ func TestRun(t *testing.T) {
 		{name: "credentials error", depsErr: errors.New("no usable AWS credentials"), wantCode: exitFailure, wantStderr: "no usable AWS credentials"},
 		{name: "inventory source", args: []string{"--source", "inventory"}, deps: ptr(healthyDeps()), wantCode: exitOK, wantStdout: "demo"},
 		{name: "live source", args: []string{"--source", "live"}, deps: ptr(healthyDeps()), wantCode: exitOK, wantStdout: "demo"},
+		{name: "csv flag", args: []string{"--csv"}, deps: ptr(healthyDeps()), wantCode: exitOK, wantStdout: "bucket,region,"},
 		{name: "complete result", deps: ptr(healthyDeps()), wantCode: exitOK, wantStdout: "demo"},
 		{name: "partial result exits non-zero but still prints", deps: ptr(partialDeps()), wantCode: exitFailure, wantStdout: "demo", wantStderr: "incomplete"},
 	}
@@ -149,6 +151,28 @@ func TestRunJSONKeepsStdoutValidWhenIncomplete(t *testing.T) {
 	}
 	if !json.Valid(stdout.Bytes()) {
 		t.Fatalf("stdout is not valid JSON: %s", stdout.String())
+	}
+	if strings.Contains(stdout.String(), "warning") {
+		t.Error("diagnostics must not leak into stdout")
+	}
+}
+
+func TestRunCSVKeepsStdoutValidWhenIncomplete(t *testing.T) {
+	stubDeps(t, partialDeps(), nil)
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--format", "csv"}, &stdout, &stderr)
+	if code != exitFailure {
+		t.Errorf("exit code = %d, want %d", code, exitFailure)
+	}
+	if !strings.Contains(stderr.String(), "warning: bucket demo") {
+		t.Errorf("stderr should explain the gap: %s", stderr.String())
+	}
+	rows, err := csv.NewReader(&stdout).ReadAll()
+	if err != nil {
+		t.Fatalf("stdout is not valid CSV: %v\n%s", err, stdout.String())
+	}
+	if len(rows) != 2 || rows[1][0] != "demo" || rows[1][5] != "" {
+		t.Errorf("unexpected CSV rows: %v", rows)
 	}
 	if strings.Contains(stdout.String(), "warning") {
 		t.Error("diagnostics must not leak into stdout")
