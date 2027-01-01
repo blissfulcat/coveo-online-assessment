@@ -35,9 +35,7 @@ func runLive(ctx context.Context, o config.Options, d Deps, now time.Time) (mode
 		Selection:   selection(o),
 		Issues:      append([]model.Issue(nil), disc.Issues...),
 		Notes: append([]string{
-			"Live scans are non-snapshot-consistent: concurrent writes or deletes during scanning can affect totals.",
-			"Multi-million-object live scans can be slow and incur S3 LIST request charges; use --source metrics or --source inventory when possible.",
-			"Delete markers are excluded. SIZE shows object payload bytes; cost estimates include 128 KiB minimum billable size padding (IA/Glacier IR) and 40 KiB/object metadata overhead (Glacier/Deep Archive).",
+			"Live scans are non-snapshot-consistent (delete markers excluded; SIZE is payload bytes; multi-million-object scans can be slow and incur S3 LIST request charges).",
 		}, disc.Notes...),
 	}
 	inputs := make([]cost.BucketInput, len(results))

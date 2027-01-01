@@ -70,7 +70,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case config.FormatJSON:
 		err = render.JSON(stdout, report)
 	default:
-		err = render.Table(stdout, report, render.TableOptions{Unit: opts.Unit, GroupByRegion: opts.GroupByRegion})
+		err = render.Table(stdout, report, render.TableOptions{Unit: opts.Unit, GroupByRegion: opts.GroupByRegion, HideNotes: !opts.Verbose})
 	}
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "s3stat: writing output: %v\n", err)

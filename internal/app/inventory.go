@@ -35,9 +35,7 @@ func runInventory(ctx context.Context, o config.Options, d Deps, now time.Time) 
 		Selection:   selection(o),
 		Issues:      append([]model.Issue(nil), disc.Issues...),
 		Notes: append([]string{
-			"S3 Inventory reports are eventually consistent asynchronous snapshots (daily or weekly); see AS OF for each manifest's creation time.",
-			"Only existing inventory configurations are read (never created or modified), with no silent fallback to a live scan. Delete markers are excluded.",
-			"SIZE shows object payload bytes; cost estimates include 128 KiB minimum billable size padding (IA/Glacier IR) and 40 KiB/object metadata overhead (Glacier/Deep Archive).",
+			"S3 Inventory reports are eventually consistent snapshots (read-only, no silent fallback to live; delete markers excluded; SIZE is payload bytes).",
 		}, disc.Notes...),
 	}
 	inputs := make([]cost.BucketInput, len(results))

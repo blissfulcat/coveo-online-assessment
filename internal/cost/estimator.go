@@ -240,31 +240,27 @@ func evalTiers(gb float64, tiers []Tier) float64 {
 }
 
 func (e Estimator) buildNotes(pubDates map[string]bool, hasOverhead bool) []string {
-	priceNote := "Cost estimates use AWS public On-Demand Price List rates (USD, binary GiB-month = 1024^3 bytes)"
+	note := "Est. cost uses AWS On-Demand Price List (USD/GiB-month"
 	if len(pubDates) > 0 {
 		dates := make([]string, 0, len(pubDates))
 		for d := range pubDates {
+			if len(d) >= 10 && d[4] == '-' && d[7] == '-' {
+				d = d[:10]
+			}
 			dates = append(dates, d)
 		}
 		sort.Strings(dates)
-		priceNote += fmt.Sprintf(", published %s", strings.Join(dates, ", "))
+		dates = slices.Compact(dates)
+		note += fmt.Sprintf(", published %s", strings.Join(dates, ", "))
 	}
-	priceNote += "."
-
-	scope := "Storage components only"
+	note += "): storage"
 	if hasOverhead {
-		scope += " (including applicable storage billing overhead bytes)"
+		note += " + applicable billing overhead"
 	}
-	scope += "; omits API requests, data retrieval/restore, data transfer, Intelligent-Tiering monitoring/automation, " +
-		"minimum storage duration/early deletion, replication, S3 Inventory/Tags, Free Tier and custom discounts."
-
-	notes := []string{priceNote, scope}
+	note += " only; omits API requests, retrieval, transfer, min-duration, Free Tier, and discounts"
 	if e.Filtered {
-		notes = append(notes, "Volume-tiered rates are allocated proportionally across observed buckets per region; "+
-			"active filters and consolidated multi-account billing make filtered totals estimates rather than actual bills.")
-	} else {
-		notes = append(notes, "Volume-tiered rates are allocated proportionally across observed buckets per region; "+
-			"consolidated multi-account billing or mid-month changes may make actual bills differ.")
+		note += " (active filters and regional tier allocation make totals estimates)"
 	}
-	return notes
+	note += "."
+	return []string{note}
 }

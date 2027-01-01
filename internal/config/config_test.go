@@ -17,7 +17,7 @@ func TestParseDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if o.Source != SourceMetrics || o.Format != FormatTable || o.Versions != VersionsCurrent ||
-		o.Unit != units.Auto || o.Concurrency != DefaultConcurrency || o.GroupByRegion {
+		o.Unit != units.Auto || o.Concurrency != DefaultConcurrency || o.GroupByRegion || o.Verbose {
 		t.Errorf("unexpected defaults: %+v", o)
 	}
 }
@@ -66,6 +66,11 @@ func TestParseValid(t *testing.T) {
 		}},
 		{"version short-circuits validation", []string{"--version", "--source", "bogus"}, func(t *testing.T, o Options) {
 			if !o.ShowVersion {
+				t.Errorf("got %+v", o)
+			}
+		}},
+		{"verbose flag", []string{"--verbose"}, func(t *testing.T, o Options) {
+			if !o.Verbose {
 				t.Errorf("got %+v", o)
 			}
 		}},

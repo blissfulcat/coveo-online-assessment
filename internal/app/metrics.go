@@ -38,9 +38,7 @@ func runMetrics(ctx context.Context, o config.Options, d Deps, now time.Time) (m
 		Selection:   selection(o),
 		Issues:      append(append([]model.Issue(nil), disc.Issues...), issues...),
 		Notes: append([]string{
-			"CloudWatch values are updated daily and are billing-oriented: object counts and sizes can include " +
-				"noncurrent versions, delete markers and incomplete multipart uploads, so they are not the current-file count or payload size.",
-			"Sizes show stored object data only; storage overhead AWS adds for billing (per-object metadata, minimum-size padding) is excluded.",
+			"CloudWatch daily billing-oriented metrics (may include noncurrent versions, delete markers, and incomplete multiparts; SIZE excludes billing overhead bytes).",
 		}, disc.Notes...),
 	}
 	for _, u := range usages {

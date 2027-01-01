@@ -15,6 +15,7 @@ import (
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
 
 	"github.com/blissfulcat/coveo-online-assessment/internal/config"
 	"github.com/blissfulcat/coveo-online-assessment/internal/model"
@@ -180,6 +181,14 @@ func (d Discoverer) headRegion(ctx context.Context, bucket string) (string, erro
 	return "", err
 }
 
+func shortAWSError(err error) string {
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) && apiErr.ErrorCode() != "" {
+		return apiErr.ErrorCode()
+	}
+	return err.Error()
+}
+
 func regionFromError(err error) string {
 	var re *awshttp.ResponseError
 	if errors.As(err, &re) && re.Response != nil {
@@ -225,20 +234,23 @@ func (d Discoverer) listDirectory(ctx context.Context, o config.Options, general
 		case explicit:
 			issues = append(issues, model.Issue{
 				Scope:   "region:" + region,
-				Message: fmt.Sprintf("directory bucket listing failed, coverage is incomplete: %v", err),
+				Message: fmt.Sprintf("directory bucket listing failed, coverage is incomplete: %s", shortAWSError(err)),
 			})
 		default:
-			skipped = append(skipped, fmt.Sprintf("%s (%v)", region, err))
+			skipped = append(skipped, fmt.Sprintf("%s (%s)", region, shortAWSError(err)))
 		}
 	})
 
 	if !explicit {
 		sort.Strings(skipped)
-		notes = append(notes, fmt.Sprintf(
-			"Directory buckets were searched only in %s; use --region to search other regions.",
-			strings.Join(regions, ", ")))
-		if len(skipped) > 0 {
-			notes = append(notes, "Directory bucket listing was not possible in: "+strings.Join(skipped, "; ")+".")
+		if len(skipped) == 0 {
+			notes = append(notes, fmt.Sprintf(
+				"Directory buckets checked only in %s (use --region to check others).",
+				strings.Join(regions, ", ")))
+		} else {
+			notes = append(notes, fmt.Sprintf(
+				"Directory buckets checked only in %s; skipped: %s (use --region to check others).",
+				strings.Join(regions, ", "), strings.Join(skipped, ", ")))
 		}
 	}
 	return out, issues, notes

@@ -327,7 +327,7 @@ func TestRunLiveHappyPathAndEmptyAndPartial(t *testing.T) {
 		t.Errorf("failed bucket = %+v", r.Buckets[3])
 	}
 	joined := strings.Join(r.Notes, " ")
-	for _, want := range []string{"non-snapshot-consistent", "LIST request charges", "Delete markers"} {
+	for _, want := range []string{"non-snapshot-consistent", "LIST request charges", "delete markers"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("live notes missing %q: %s", want, joined)
 		}

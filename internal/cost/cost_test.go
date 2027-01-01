@@ -398,6 +398,9 @@ func TestEstimatorUnknownPartialEmptyAndFilteredNotes(t *testing.T) {
 	if got := res.Buckets[5].EstMonthlyCost; got.Available {
 		t.Errorf("only-unknown bucket = %+v", got)
 	}
+	if len(res.Notes) != 1 {
+		t.Errorf("expected 1 concise cost note, got %d: %v", len(res.Notes), res.Notes)
+	}
 	joined := strings.Join(res.Notes, " ")
 	for _, want := range []string{"USD", "2026-12-14", "API requests", "active filters"} {
 		if !strings.Contains(joined, want) {

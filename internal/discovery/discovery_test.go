@@ -3,6 +3,7 @@ package discovery
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"github.com/blissfulcat/coveo-online-assessment/internal/config"
@@ -229,8 +231,38 @@ func TestDiscoverDirectoryBucketsImplicitRegions(t *testing.T) {
 		t.Errorf("implicit-region failures must not be issues: %+v", res.Issues)
 	}
 	joined := strings.Join(res.Notes, "\n")
-	if !strings.Contains(joined, "searched only in us-east-1, us-west-2") || !strings.Contains(joined, "endpoint unsupported") {
+	if !strings.Contains(joined, "checked only in us-east-1, us-west-2") || !strings.Contains(joined, "endpoint unsupported") {
 		t.Errorf("notes = %q", joined)
+	}
+	if len(res.Notes) != 1 {
+		t.Errorf("expected single combined directory note, got %d: %v", len(res.Notes), res.Notes)
+	}
+}
+
+func TestDiscoverDirectoryBucketsCompactsAPIErrorCode(t *testing.T) {
+	account := &fakeS3{listPages: [][]types.Bucket{
+		{bkt("gp-a", "ca-central-1"), bkt("gp-b", "us-east-1")},
+	}}
+	apiErr := fmt.Errorf("operation error S3: ListDirectoryBuckets, StatusCode: 403, RequestID: REQ123, %w",
+		&smithy.GenericAPIError{Code: "AccessDenied", Message: "Access Denied"})
+	perRegion := map[string]*fakeS3{
+		"ca-central-1": {dirErr: apiErr},
+		"us-east-1":    {dirErr: apiErr},
+	}
+	res, err := newDiscoverer(account, perRegion).Discover(context.Background(), config.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Notes) != 1 {
+		t.Fatalf("expected 1 note, got %d: %v", len(res.Notes), res.Notes)
+	}
+	note := res.Notes[0]
+	want := "Directory buckets checked only in ca-central-1, us-east-1; skipped: ca-central-1 (AccessDenied), us-east-1 (AccessDenied) (use --region to check others)."
+	if note != want {
+		t.Errorf("note = %q, want %q", note, want)
+	}
+	if strings.Contains(note, "REQ123") || strings.Contains(note, "Access Denied") {
+		t.Errorf("note should not contain verbose AWS SDK error details: %q", note)
 	}
 }
 
