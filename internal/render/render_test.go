@@ -2,6 +2,7 @@ package render
 
 import (
 	"bytes"
+	"encoding/csv"
 	"encoding/json"
 	"flag"
 	"os"
@@ -155,6 +156,50 @@ func TestJSONEmptyReport(t *testing.T) {
 	}
 	if b, ok := decoded["buckets"].([]any); !ok || len(b) != 0 {
 		t.Errorf("buckets should be an empty array, got %v", decoded["buckets"])
+	}
+}
+
+func TestTableTinyNonZeroCost(t *testing.T) {
+	c := cells{currency: "USD", notes: &notes{}}
+	if got := c.cost(model.Some(0.0)); got != "$0.00" {
+		t.Errorf("cost(0) = %q, want $0.00", got)
+	}
+	if got := c.cost(model.Some(0.0001)); got != "<$0.01" {
+		t.Errorf("cost(0.0001) = %q, want <$0.01", got)
+	}
+	if got := c.cost(model.Some(0.005)); got != "$0.01" {
+		t.Errorf("cost(0.005) = %q, want $0.01", got)
+	}
+}
+
+func TestCSVValidAndNoSilentZeroes(t *testing.T) {
+	var buf bytes.Buffer
+	if err := CSV(&buf, sampleReport(), CSVOptions{Unit: units.GiB, GroupByRegion: true}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := csv.NewReader(&buf).ReadAll()
+	if err != nil {
+		t.Fatalf("invalid CSV: %v\n%s", err, buf.String())
+	}
+	// Header + 3 bucket ALL rows + 2 storage class rows for zeta-logs.
+	if len(rows) != 6 {
+		t.Fatalf("got %d CSV rows, want 6:\n%s", len(rows), buf.String())
+	}
+	if strings.Join(rows[0], ",") != strings.Join(csvHeader, ",") {
+		t.Errorf("header = %v, want %v", rows[0], csvHeader)
+	}
+	// GroupByRegion orders eu-west-1 (alpha-data) before us-west-2 (locked-bucket, zeta-logs).
+	if rows[1][0] != "alpha-data" || rows[1][3] != "ALL" || rows[1][5] != "0" || rows[1][6] != "0" || rows[1][10] != "0" {
+		t.Errorf("empty bucket row = %v", rows[1])
+	}
+	if rows[2][0] != "locked-bucket" || rows[2][3] != "ALL" || rows[2][5] != "" || rows[2][6] != "" || rows[2][7] != "" || rows[2][10] != "" {
+		t.Errorf("unavailable bucket must emit empty strings, not 0: %v", rows[2])
+	}
+	if rows[3][0] != "zeta-logs" || rows[3][3] != "ALL" || rows[3][10] != "0.17" {
+		t.Errorf("zeta-logs ALL row = %v", rows[3])
+	}
+	if rows[4][0] != "zeta-logs" || rows[4][3] != "STANDARD" || rows[4][5] != "" || rows[4][6] != "5000000000" || rows[4][10] != "" {
+		t.Errorf("class row should omit unavailable count and bucket-only cost: %v", rows[4])
 	}
 }
 

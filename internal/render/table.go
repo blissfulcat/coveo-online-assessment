@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"text/tabwriter"
 	"time"
+	"unicode/utf8"
 
 	"github.com/blissfulcat/coveo-online-assessment/internal/model"
 	"github.com/blissfulcat/coveo-online-assessment/internal/units"
@@ -20,7 +20,10 @@ type TableOptions struct {
 	HideNotes     bool
 }
 
-var header = []string{"BUCKET", "REGION", "CREATED", "OBJECTS", "SIZE", "LAST MODIFIED", "AS OF", "EST. COST/MONTH", "STATUS"}
+var (
+	header     = []string{"BUCKET", "REGION", "CREATED", "OBJECTS", "SIZE", "MODIFIED", "AS OF", "COST/MO", "STATUS"}
+	rightAlign = []bool{false, false, false, true, true, false, false, true, false}
+)
 
 // Table writes a readable table. Unavailable and partial values carry
 // footnote references explaining why, instead of being shown as zero.
@@ -68,26 +71,50 @@ type cells struct {
 }
 
 func (c cells) writeTable(w io.Writer, buckets []model.BucketReport, totals model.Totals, showRegion bool, totalLabel string) {
-	var raw bytes.Buffer
-	tw := tabwriter.NewWriter(&raw, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(tw, strings.Join(c.columns(header, showRegion), "\t"))
+	rows := make([][]string, 0, len(buckets)+2)
+	rows = append(rows, c.columns(header, showRegion))
 	for _, b := range buckets {
 		row := []string{b.Name, regionCell(b.Region), date(b.CreatedAt, c.notes),
 			c.count(b.ObjectCount), c.size(b.SizeBytes), dateTime(b.LastModified, c.notes),
 			dateTime(b.AsOf, c.notes), c.cost(b.EstMonthlyCost), c.status(b)}
-		_, _ = fmt.Fprintln(tw, strings.Join(c.columns(row, showRegion), "\t"))
+		rows = append(rows, c.columns(row, showRegion))
 		for _, cl := range b.Classes {
 			sub := []string{"  " + cl.Class, "", "", c.count(cl.ObjectCount), c.size(cl.SizeBytes), "", "", "", ""}
-			_, _ = fmt.Fprintln(tw, strings.Join(c.columns(sub, showRegion), "\t"))
+			rows = append(rows, c.columns(sub, showRegion))
 		}
 	}
 	total := []string{fmt.Sprintf("%s: %s", totalLabel, plural(totals.Buckets, "bucket")), "", "",
 		c.count(totals.ObjectCount), c.size(totals.SizeBytes), dateTime(totals.LastModified, c.notes),
 		"", c.cost(totals.EstMonthlyCost), ""}
-	_, _ = fmt.Fprintln(tw, strings.Join(c.columns(total, showRegion), "\t"))
-	_ = tw.Flush()
-	for _, line := range strings.Split(strings.TrimSuffix(raw.String(), "\n"), "\n") {
-		_, _ = fmt.Fprintln(w, strings.TrimRight(line, " "))
+	rows = append(rows, c.columns(total, showRegion))
+
+	align := c.alignments(showRegion)
+	widths := make([]int, len(align))
+	for _, row := range rows {
+		for i, cell := range row {
+			if n := utf8.RuneCountInString(cell); n > widths[i] {
+				widths[i] = n
+			}
+		}
+	}
+
+	var line strings.Builder
+	for _, row := range rows {
+		line.Reset()
+		for i, cell := range row {
+			if i > 0 {
+				line.WriteString("  ")
+			}
+			pad := widths[i] - utf8.RuneCountInString(cell)
+			if align[i] {
+				line.WriteString(strings.Repeat(" ", pad))
+				line.WriteString(cell)
+			} else {
+				line.WriteString(cell)
+				line.WriteString(strings.Repeat(" ", pad))
+			}
+		}
+		_, _ = fmt.Fprintln(w, strings.TrimRight(line.String(), " "))
 	}
 }
 
@@ -97,6 +124,13 @@ func (cells) columns(row []string, showRegion bool) []string {
 		return row
 	}
 	return append(append([]string(nil), row[:1]...), row[2:]...)
+}
+
+func (cells) alignments(showRegion bool) []bool {
+	if showRegion {
+		return rightAlign
+	}
+	return append(append([]bool(nil), rightAlign[:1]...), rightAlign[2:]...)
 }
 
 func regionCell(r string) string {
@@ -117,7 +151,13 @@ func (c cells) size(o model.Optional[int64]) string {
 func (c cells) cost(o model.Optional[float64]) string {
 	return optional(o, c.notes, func(v float64) string {
 		if c.currency == "" || c.currency == "USD" {
+			if v > 0 && v < 0.005 {
+				return "<$0.01"
+			}
 			return fmt.Sprintf("$%.2f", v)
+		}
+		if v > 0 && v < 0.005 {
+			return fmt.Sprintf("<0.01 %s", c.currency)
 		}
 		return fmt.Sprintf("%.2f %s", v, c.currency)
 	})

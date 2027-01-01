@@ -74,6 +74,21 @@ func TestParseValid(t *testing.T) {
 				t.Errorf("got %+v", o)
 			}
 		}},
+		{"csv shorthand flag", []string{"--csv"}, func(t *testing.T, o Options) {
+			if o.Format != FormatCSV {
+				t.Errorf("got %+v", o)
+			}
+		}},
+		{"format csv", []string{"--format", "csv"}, func(t *testing.T, o Options) {
+			if o.Format != FormatCSV {
+				t.Errorf("got %+v", o)
+			}
+		}},
+		{"csv flag matching format csv", []string{"--csv", "--format", "csv"}, func(t *testing.T, o Options) {
+			if o.Format != FormatCSV {
+				t.Errorf("got %+v", o)
+			}
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -94,6 +109,8 @@ func TestParseInvalid(t *testing.T) {
 	}{
 		{"unknown source", []string{"--source", "magic"}, "--source"},
 		{"unknown format", []string{"--format", "xml"}, "--format"},
+		{"csv with format json", []string{"--csv", "--format", "json"}, "--csv cannot be combined"},
+		{"csv with format table", []string{"--csv", "--format", "table"}, "--csv cannot be combined"},
 		{"unknown unit", []string{"--unit", "furlongs"}, "unknown unit"},
 		{"unknown class", []string{"--storage-class", "cold"}, "unknown storage class"},
 		{"bad region", []string{"--region", "mars"}, "valid AWS region"},
