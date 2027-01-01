@@ -61,6 +61,7 @@ type Options struct {
 	Regions        []string // empty means all enabled regions
 	Concurrency    int
 	Versions       VersionScope
+	Verbose        bool
 	ShowVersion    bool
 }
 
@@ -106,7 +107,7 @@ func Parse(args []string, out io.Writer) (Options, error) {
 	var (
 		source, unit, bucket, prefix, format, profile, versions string
 		classes, regions                                        listFlag
-		groupByRegion, showVersion                              bool
+		groupByRegion, verbose, showVersion                     bool
 		concurrency                                             int
 	)
 
@@ -123,6 +124,7 @@ func Parse(args []string, out io.Writer) (Options, error) {
 	fs.Var(&regions, "region", "restrict to these regions; repeat or comma-separate (default: all enabled regions)")
 	fs.IntVar(&concurrency, "concurrency", DefaultConcurrency, fmt.Sprintf("maximum concurrent AWS requests (1-%d)", MaxConcurrency))
 	fs.StringVar(&versions, "versions", string(VersionsCurrent), "object versions to count: current or all (inventory and live sources)")
+	fs.BoolVar(&verbose, "verbose", false, "show methodology, directory-bucket, and pricing notes below the table")
 	fs.BoolVar(&showVersion, "version", false, "print version and exit")
 	fs.Usage = func() {}
 
@@ -145,6 +147,7 @@ func Parse(args []string, out io.Writer) (Options, error) {
 		Profile:       profile,
 		Concurrency:   concurrency,
 		Versions:      VersionScope(strings.ToLower(versions)),
+		Verbose:       verbose,
 		ShowVersion:   showVersion,
 	}
 	if showVersion {

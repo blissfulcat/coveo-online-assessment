@@ -155,4 +155,45 @@ func TestRunJSONKeepsStdoutValidWhenIncomplete(t *testing.T) {
 	}
 }
 
+func TestRunVerboseNotes(t *testing.T) {
+	d := healthyDeps()
+	d.Discoverer = fakeDiscoverer{res: discovery.Result{
+		Buckets: []discovery.Bucket{{Name: "demo", Region: "us-east-1", Type: discovery.GeneralPurpose}},
+		Notes:   []string{"dir discovery note"},
+	}}
+	stubDeps(t, d, nil)
+
+	var stdout, stderr bytes.Buffer
+	if code := run(nil, &stdout, &stderr); code != exitOK {
+		t.Fatalf("default exit = %d, stderr: %s", code, stderr.String())
+	}
+	if strings.Contains(stdout.String(), "Note:") || !strings.Contains(stdout.String(), "--verbose") {
+		t.Errorf("default output should hide notes and hint --verbose:\n%s", stdout.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"--verbose"}, &stdout, &stderr); code != exitOK {
+		t.Fatalf("verbose exit = %d, stderr: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Note: dir discovery note") {
+		t.Errorf("verbose output should show notes:\n%s", stdout.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"--format", "json"}, &stdout, &stderr); code != exitOK {
+		t.Fatalf("json exit = %d, stderr: %s", code, stderr.String())
+	}
+	var decoded struct {
+		Notes []string `json:"notes"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &decoded); err != nil {
+		t.Fatalf("invalid json: %v\n%s", err, stdout.String())
+	}
+	if len(decoded.Notes) == 0 {
+		t.Errorf("JSON output should still include notes regardless of --verbose: %s", stdout.String())
+	}
+}
+
 func ptr[T any](v T) *T { return &v }

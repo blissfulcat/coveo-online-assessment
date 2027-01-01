@@ -96,6 +96,23 @@ func TestTableGolden(t *testing.T) {
 	}
 }
 
+func TestTableHideNotes(t *testing.T) {
+	var buf bytes.Buffer
+	if err := Table(&buf, sampleReport(), TableOptions{Unit: units.Auto, HideNotes: true}); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	if strings.Contains(out, "Note:") {
+		t.Errorf("expected Note: lines hidden, got:\n%s", out)
+	}
+	if !strings.Contains(out, "(1 note hidden; use --verbose to show)") {
+		t.Errorf("expected hidden-notes hint, got:\n%s", out)
+	}
+	if !strings.Contains(out, "Issue (") || !strings.Contains(out, "[1]") {
+		t.Errorf("issues and cell footnotes must remain visible:\n%s", out)
+	}
+}
+
 func TestTableNeverShowsUnavailableAsZero(t *testing.T) {
 	var buf bytes.Buffer
 	if err := Table(&buf, sampleReport(), TableOptions{}); err != nil {

@@ -17,6 +17,7 @@ import (
 type TableOptions struct {
 	Unit          units.Unit
 	GroupByRegion bool
+	HideNotes     bool
 }
 
 var header = []string{"BUCKET", "REGION", "CREATED", "OBJECTS", "SIZE", "LAST MODIFIED", "AS OF", "EST. COST/MONTH", "STATUS"}
@@ -42,9 +43,14 @@ func Table(w io.Writer, r model.Report, o TableOptions) error {
 	}
 
 	buf.WriteString("\n")
-	_, _ = fmt.Fprintf(&buf, "Source: %s | Generated: %s\n", r.Source, fmtDateTime(r.GeneratedAt))
-	for _, note := range r.Notes {
-		_, _ = fmt.Fprintf(&buf, "Note: %s\n", note)
+	if o.HideNotes && len(r.Notes) > 0 {
+		_, _ = fmt.Fprintf(&buf, "Source: %s | Generated: %s (%s hidden; use --verbose to show)\n",
+			r.Source, fmtDateTime(r.GeneratedAt), plural(len(r.Notes), "note"))
+	} else {
+		_, _ = fmt.Fprintf(&buf, "Source: %s | Generated: %s\n", r.Source, fmtDateTime(r.GeneratedAt))
+		for _, note := range r.Notes {
+			_, _ = fmt.Fprintf(&buf, "Note: %s\n", note)
+		}
 	}
 	for _, is := range r.Issues {
 		_, _ = fmt.Fprintf(&buf, "Issue (%s): %s\n", is.Scope, is.Message)

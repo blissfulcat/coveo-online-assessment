@@ -121,6 +121,7 @@ Issue (region:ap-south-1): AccessDenied listing buckets; coverage is incomplete
 | `--region` | *(all discovered)* | Restrict to these AWS regions; repeatable or comma-separated |
 | `--concurrency` | `16` | Maximum concurrent AWS requests (1–256) |
 | `--versions` | `current` | Object versions to count: `current` or `all` (`inventory` and `live` sources only) |
+| `--verbose` | `false` | Show methodology, directory-bucket, and pricing notes below the table |
 | `--version` | `false` | Print version and exit |
 
 > [!TIP]
