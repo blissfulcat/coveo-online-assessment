@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.0](https://github.com/blissfulcat/coveo-online-assessment/compare/v1.0.0...v1.1.0) (2027-01-01)
+
+
+### Features
+
+* **cli:** condense notes, compact AWS errors, and add --verbose flag ([#27](https://github.com/blissfulcat/coveo-online-assessment/issues/27)) ([488fb06](https://github.com/blissfulcat/coveo-online-assessment/commit/488fb06c0f2e90f0f3fdbe43901b42797a20c579))
+* **output:** add --csv output and refine table alignment and cost display ([#29](https://github.com/blissfulcat/coveo-online-assessment/issues/29)) ([9805ed4](https://github.com/blissfulcat/coveo-online-assessment/commit/9805ed41bad80f0cebdea1428817f779de5dd273))
+
 ## 1.0.0 (2026-12-29)
 
 
